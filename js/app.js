@@ -1,6 +1,5 @@
 import {
   OUTPUT_SIZE,
-  DEFAULT_PROXIMITY,
   centerCropRect,
   createSolver,
   detailWeights,
@@ -19,12 +18,12 @@ const TOTAL_ATTEMPTS_CAP = 16_000_000;
 /** Скільком мілісекундам роботи віддається один кадр уточнення. */
 const SLICE_MS = 40;
 
-const GRID_HINTS = {
-  32: 'Дуже грубо: 32×32 пікселів. Видно окремі пікселі, зате миттєво.',
-  64: 'Грубо: 64×64 пікселів. Силует читається, деталі — ні.',
-  128: 'Класика Obamify: 128×128 пікселів, як у їхніх пресетах.',
-  256: 'Найтонше: 256×256 пікселів, найбільше деталей обличчя.',
-};
+/**
+ * Єдині параметри застосунку: сітка 128×128 (як пресети Obamify) і близькість 20.
+ * Налаштувань в інтерфейсі немає — усе фото перетворюється однаково.
+ */
+const GRID = 128;
+const PROXIMITY = 20;
 
 const els = {
   fileInput: document.getElementById('fileInput'),
@@ -35,11 +34,6 @@ const els = {
   resultMeta: document.getElementById('resultMeta'),
   busy: document.getElementById('busy'),
   busyLabel: document.getElementById('busyLabel'),
-  gridPicker: document.getElementById('gridPicker'),
-  gridHint: document.getElementById('gridHint'),
-  proximityRange: document.getElementById('proximityRange'),
-  proximityValue: document.getElementById('proximityValue'),
-  proximityHint: document.getElementById('proximityHint'),
   status: document.getElementById('status'),
   downloadBtn: document.getElementById('downloadBtn'),
   changeBtn: document.getElementById('changeBtn'),
@@ -48,6 +42,8 @@ const els = {
 };
 
 const outCtx = els.output.getContext('2d');
+const lowCtx = els.outputPixels.getContext('2d', { willReadFrequently: true });
+const thumbCtx = els.thumb.getContext('2d');
 
 /**
  * У скільки разів збільшувати сітку в канвасі: ціле число, щоб кожен піксель
@@ -56,12 +52,8 @@ const outCtx = els.output.getContext('2d');
 function pixelScale(grid) {
   return Math.max(1, Math.round(OUTPUT_SIZE / grid));
 }
-const lowCtx = els.outputPixels.getContext('2d', { willReadFrequently: true });
-const thumbCtx = els.thumb.getContext('2d');
 
 const state = {
-  grid: 128,
-  proximity: DEFAULT_PROXIMITY,
   file: null,
   podro: null,
   ready: false,
@@ -316,7 +308,8 @@ function makePainter(pixels, grid) {
  * Повний прогін: кроп 1:1 → пікселі сітки → солвер → прогресивне уточнення
  * з перемальовуванням (як live-превʼю в Obamify).
  */
-async function podrify(file, grid) {
+async function podrify(file) {
+  const grid = GRID;
   const { source, width, height, release } = await decodeImage(file);
 
   try {
@@ -325,7 +318,7 @@ async function podrify(file, grid) {
     paintThumbnail(source, crop);
 
     const solver = createSolver(podroPixels(grid), pixels.rgb, {
-      proximity: state.proximity,
+      proximity: PROXIMITY,
       weights: podroWeights(grid),
       seed: SEED,
       iterations: Math.min(grid * grid * ATTEMPTS_PER_PIXEL, TOTAL_ATTEMPTS_CAP),
@@ -368,7 +361,7 @@ async function handleFile(file) {
   await sleep(0);
 
   try {
-    const { solver, paint, grid, cropped: wasCropped } = await podrify(file, state.grid);
+    const { solver, paint, grid, cropped: wasCropped } = await podrify(file);
     if (runId !== state.runId) return;
 
     state.hasResult = true;
@@ -379,8 +372,7 @@ async function handleFile(file) {
 
     const tiles = grid * grid;
     const cropped = wasCropped ? ' · обрізано до 1:1 по центру' : '';
-    els.resultMeta.textContent =
-      `${formatNumber(tiles)} пікселів (${grid}×${grid}) · близькість ${state.proximity}${cropped}`;
+    els.resultMeta.textContent = `${formatNumber(tiles)} пікселів (${grid}×${grid})${cropped}`;
 
     // Прогресивне уточнення: кадр за кадром, як оновлення превʼю в Obamify.
     let slice = Math.max(5000, Math.round(tiles * 8));
@@ -417,51 +409,6 @@ async function handleFile(file) {
 /* Події                                                              */
 /* ------------------------------------------------------------------ */
 
-const PROXIMITY_HINTS = {
-  zero: 'Пікселі летять куди завгодно: виходить чиста мозаїка з твоєї картинки.',
-  gentle:
-    'Пікселі зсуваються недалеко — фото лишається впізнаваним, але крізь нього проступає Подро.',
-  strong: 'Майже нічого не рухається: Подро ледь вгадується, вихідне фото майже не змінилось.',
-};
-
-function proximityHint(value) {
-  if (value === 0) return PROXIMITY_HINTS.zero;
-  if (value < 24) return PROXIMITY_HINTS.gentle;
-  return PROXIMITY_HINTS.strong;
-}
-
-function showProximity(value) {
-  els.proximityValue.textContent = String(value);
-  els.proximityHint.textContent = proximityHint(value);
-  els.proximityRange?.style.setProperty('--fill', `${(value / 40) * 100}%`);
-}
-
-els.proximityRange.addEventListener('input', (event) => {
-  showProximity(Number(event.target.value));
-});
-
-els.proximityRange.addEventListener('change', (event) => {
-  const value = Number(event.target.value);
-  if (value === state.proximity) return;
-  state.proximity = value;
-  if (state.file) handleFile(state.file);
-});
-
-function selectGrid(grid) {
-  if (!Number.isFinite(grid) || grid === state.grid) return;
-  state.grid = grid;
-  els.gridHint.textContent = GRID_HINTS[grid] ?? '';
-  for (const button of els.gridPicker.querySelectorAll('.seg')) {
-    button.setAttribute('aria-pressed', String(Number(button.dataset.grid) === grid));
-  }
-  if (state.file) handleFile(state.file);
-}
-
-els.gridPicker.addEventListener('click', (event) => {
-  const button = event.target.closest('.seg');
-  if (button) selectGrid(Number(button.dataset.grid));
-});
-
 els.fileInput.addEventListener('change', (event) => {
   const file = event.target.files?.[0];
   event.target.value = '';
@@ -479,7 +426,7 @@ els.dropzone.addEventListener('keydown', (event) => {
 
 els.downloadBtn.addEventListener('click', () => {
   if (!state.hasResult) return;
-  const name = `podrified-${state.grid}x${state.grid}.png`;
+  const name = `podrified-${GRID}x${GRID}.png`;
   const finish = (url) => {
     const link = document.createElement('a');
     link.href = url;
@@ -545,9 +492,7 @@ window.addEventListener('paste', (event) => {
 /* ------------------------------------------------------------------ */
 
 async function start() {
-  els.gridHint.textContent = GRID_HINTS[state.grid];
   els.thumb.hidden = true;
-  showProximity(state.proximity);
 
   try {
     state.podro = await withTimeout(loadPodro(), 15000, 'podro.png не встиг завантажитись');

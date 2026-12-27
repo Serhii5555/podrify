@@ -71,42 +71,7 @@
         </div>
       </section>
 
-      <aside class="panel" aria-label="Налаштування">
-        <div class="panel__block">
-          <div class="panel__row">
-            <h2 class="panel__title">Близькість до оригіналу</h2>
-            <output class="badge" id="proximityValue" for="proximityRange">13</output>
-          </div>
-          <input
-            class="slider"
-            id="proximityRange"
-            type="range"
-            min="0"
-            max="40"
-            step="1"
-            value="13"
-            aria-describedby="proximityHint"
-          />
-          <p class="panel__hint" id="proximityHint">
-            Пікселі зсуваються недалеко — фото лишається впізнаваним, але крізь нього
-            проступає Подро.
-          </p>
-        </div>
-
-        <div class="panel__block">
-          <h2 class="panel__title">Щільність сітки</h2>
-          <div class="segmented" id="gridPicker" role="group" aria-label="Щільність сітки">
-            <button type="button" class="seg" data-grid="32">32</button>
-            <button type="button" class="seg" data-grid="64">64</button>
-            <button type="button" class="seg" data-grid="128" aria-pressed="true">128</button>
-            <button type="button" class="seg" data-grid="256">256</button>
-          </div>
-          <p class="panel__hint" id="gridHint">
-            Кожна клітинка сітки — це один піксель результату. Більше число — більше
-            деталей обличчя, але й довше рахується.
-          </p>
-        </div>
-
+      <aside class="panel" aria-label="Панель результату">
         <div class="panel__block">
           <h2 class="panel__title">Оригінал (кроп 1:1)</h2>
           <div class="thumb">
