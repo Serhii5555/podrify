@@ -143,11 +143,11 @@ function celebrate() {
 
 function playRingWave() {
   const ring = els.ring;
-  const canvas = els.outputPixels.getBoundingClientRect();
-  if (!canvas.width) return;
+  const photo = els.outputPixels.getBoundingClientRect();
+  if (!photo.width) return;
 
   const reduced = prefersReducedMotion();
-  const duration = reduced ? 240 : 1250;
+  const duration = reduced ? 200 : 830;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const viewW = window.innerWidth;
   const viewH = window.innerHeight;
@@ -157,7 +157,7 @@ function playRingWave() {
   const ctx = ring.getContext("2d");
   if (!ctx) return;
 
-  const from = { x: canvas.left, y: canvas.top, w: canvas.width, h: canvas.height };
+  const from = { x: photo.left, y: photo.top, w: photo.width, h: photo.height };
   const to = { x: 0, y: 0, w: viewW, h: viewH };
 
   if (ring.__wave) cancelAnimationFrame(ring.__wave);
@@ -167,8 +167,8 @@ function playRingWave() {
     const t = Math.min(1, (now - startedAt) / duration);
     // smoothstep: рамка спершу видимо відривається від фото, а не рветься одразу
     const grow = t * t * (3 - 2 * t);
-    // Тримаємось на повній яскравості, поки рамка летить, і гаснемо на краях.
-    const alpha = t < 0.68 ? 1 : 1 - (t - 0.68) / 0.32;
+    // Летимо на повній яскравості, а на краях гаснемо разом зі слідом.
+    const alpha = t < 0.62 ? 1 : 1 - (t - 0.62) / 0.38;
 
     const x = (from.x + (to.x - from.x) * grow) * dpr;
     const y = (from.y + (to.y - from.y) * grow) * dpr;
@@ -177,6 +177,21 @@ function playRingWave() {
 
     ctx.clearRect(0, 0, ring.width, ring.height);
     ctx.globalAlpha = Math.max(0, alpha);
+
+    // Слід: напівпрозора заливка того, що рамка вже пройшла. Внутрішній
+    // прямокутник (саме фото) відрізаний правилом evenodd, тож фото чисте.
+    const px = from.x * dpr;
+    const py = from.y * dpr;
+    const pw = from.w * dpr;
+    const ph = from.h * dpr;
+    if (x < px || y < py || w > pw || h > ph) {
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.rect(px, py, pw, ph);
+      ctx.fillStyle = "rgba(255, 200, 44, 0.11)";
+      ctx.fill("evenodd");
+    }
+
     ctx.strokeStyle = "#ffc82c";
     ctx.lineWidth = Math.max(2, 2 * dpr);
     ctx.shadowColor = "rgba(255, 200, 44, 0.7)";
