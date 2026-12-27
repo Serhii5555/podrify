@@ -146,46 +146,32 @@ function celebrate() {
 }
 
 /**
- * Смайлики розлітаються врізнобіч від рамки фото: стартують на її краях,
- * летять назовні з обертанням і тануть. Далі рамки не живуть.
+ * Смайлики вистрибують з фото вгору, на мить завмирають у верхній точці,
+ * а тоді всі падають вниз і зникають за нижнім краєм екрана.
  */
 function playBurst() {
   const burst = els.burst;
   const photo = els.outputPixels.getBoundingClientRect();
   if (!burst || !photo.width || prefersReducedMotion()) return;
 
-  const cx = photo.left + photo.width / 2;
-  const cy = photo.top + photo.height / 2;
-  const viewW = window.innerWidth;
   const viewH = window.innerHeight;
-  const margin = 56;
-
-  burst.textContent = "";
   const count = 16;
 
+  burst.textContent = "";
+
   for (let i = 0; i < count; i++) {
-    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-    const dx = Math.cos(angle);
-    const dy = Math.sin(angle);
-    // точка на рамці фото саме в цьому напрямку
-    const edge = Math.min(
-      Math.abs(dx) > 0.001 ? photo.width / 2 / Math.abs(dx) : Infinity,
-      Math.abs(dy) > 0.001 ? photo.height / 2 / Math.abs(dy) : Infinity,
-    );
-    const startX = cx + dx * edge;
-    const startY = cy + dy * edge;
+    // старт — усередині фото, ближче до верхньої половини
+    const startX = photo.left + photo.width * (0.08 + Math.random() * 0.84);
+    const startY = photo.top + photo.height * (0.12 + Math.random() * 0.6);
 
-    // Скільки місця лишилось до краю екрана в цьому напрямку — далі не летимо,
-    // інакше смайлик зникає за крайом ще до того, як його встигли побачити.
-    const roomX = (dx > 0 ? viewW - margin - startX : startX - margin) / Math.abs(dx || 1);
-    const roomY = (dy > 0 ? viewH - margin - startY : startY - margin) / Math.abs(dy || 1);
-    const distance = Math.max(
-      70,
-      Math.min(150 + Math.random() * 260, roomX, roomY),
-    );
-
+    // нагору — на різну висоту, з невеликим зносом убік
+    const rise = 90 + Math.random() * 150;
+    const drift = (Math.random() - 0.5) * 110;
+    // вниз — до нижнього краю екрана й трохи далі, щоб точно зник
+    const fall = Math.max(260, viewH + 100 - startY);
+    const sway = drift + (Math.random() - 0.5) * 180;
     const size = 22 + Math.random() * 22;
-    const spin = (Math.random() - 0.5) * 340;
+    const spin = (Math.random() - 0.5) * 420;
 
     const item = document.createElement("span");
     item.className = "burst__item";
@@ -197,99 +183,49 @@ function playBurst() {
 
     const animation = item.animate(
       [
-        { transform: "translate(-50%, -50%) scale(0.4) rotate(0deg)", opacity: 0 },
         {
-          transform: "translate(-50%, -50%) scale(1) rotate(0deg)",
-          opacity: 1,
-          offset: 0.16,
+          transform: "translate(-50%, -50%) scale(0.45) rotate(0deg)",
+          opacity: 0,
+          easing: "cubic-bezier(0.18, 0.9, 0.3, 1)",
         },
         {
-          transform: `translate(calc(-50% + ${dx * distance * 0.75}px), calc(-50% + ${dy * distance * 0.75}px)) scale(1.05) rotate(${spin * 0.7}deg)`,
+          transform: `translate(calc(-50% + ${drift * 0.4}px), calc(-50% - ${rise * 0.6}px)) scale(1) rotate(0deg)`,
           opacity: 1,
-          offset: 0.62,
+          offset: 0.2,
+          easing: "cubic-bezier(0.22, 0.85, 0.28, 1)",
         },
         {
-          transform: `translate(calc(-50% + ${dx * distance}px), calc(-50% + ${dy * distance}px)) scale(1.1) rotate(${spin}deg)`,
+          // верхня точка
+          transform: `translate(calc(-50% + ${drift}px), calc(-50% - ${rise}px)) scale(1.04) rotate(${spin * 0.15}deg)`,
+          opacity: 1,
+          offset: 0.42,
+          easing: "linear",
+        },
+        {
+          // та сама мить зависання
+          transform: `translate(calc(-50% + ${drift}px), calc(-50% - ${rise - 6}px)) scale(1.04) rotate(${spin * 0.2}deg)`,
+          opacity: 1,
+          offset: 0.52,
+          easing: "cubic-bezier(0.5, 0, 0.92, 0.55)",
+        },
+        {
+          transform: `translate(calc(-50% + ${sway * 0.5}px), calc(-50% + ${fall * 0.55}px)) scale(1.02) rotate(${spin * 0.7}deg)`,
+          opacity: 1,
+          offset: 0.78,
+        },
+        {
+          transform: `translate(calc(-50% + ${sway}px), calc(-50% + ${fall}px)) scale(0.95) rotate(${spin}deg)`,
           opacity: 0,
         },
       ],
       {
-        duration: 900 + Math.random() * 300,
-        delay: Math.random() * 160,
-        easing: "cubic-bezier(0.16, 0.7, 0.3, 1)",
+        duration: 1150 + Math.random() * 350,
+        delay: Math.random() * 210,
         fill: "forwards",
       },
     );
     animation.onfinish = () => item.remove();
   }
-}
-
-function playRingWave() {
-  const ring = els.ring;
-  const photo = els.outputPixels.getBoundingClientRect();
-  if (!photo.width) return;
-
-  const reduced = prefersReducedMotion();
-  const duration = reduced ? 180 : 640;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const viewW = window.innerWidth;
-  const viewH = window.innerHeight;
-
-  ring.width = Math.round(viewW * dpr);
-  ring.height = Math.round(viewH * dpr);
-  const ctx = ring.getContext("2d");
-  if (!ctx) return;
-
-  const from = { x: photo.left, y: photo.top, w: photo.width, h: photo.height };
-  const to = { x: 0, y: 0, w: viewW, h: viewH };
-
-  if (ring.__wave) cancelAnimationFrame(ring.__wave);
-  const startedAt = performance.now();
-
-  const draw = (now) => {
-    const t = Math.min(1, (now - startedAt) / duration);
-    // smoothstep: рамка спершу видимо відривається від фото, а не рветься одразу
-    const grow = t * t * (3 - 2 * t);
-    // Летимо на повній яскравості, а на краях гаснемо разом зі слідом.
-    const alpha = t < 0.62 ? 1 : 1 - (t - 0.62) / 0.38;
-
-    const x = (from.x + (to.x - from.x) * grow) * dpr;
-    const y = (from.y + (to.y - from.y) * grow) * dpr;
-    const w = (from.w + (to.w - from.w) * grow) * dpr;
-    const h = (from.h + (to.h - from.h) * grow) * dpr;
-
-    ctx.clearRect(0, 0, ring.width, ring.height);
-    ctx.globalAlpha = Math.max(0, alpha);
-
-    // Слід: напівпрозора заливка того, що рамка вже пройшла. Внутрішній
-    // прямокутник (саме фото) відрізаний правилом evenodd, тож фото чисте.
-    const px = from.x * dpr;
-    const py = from.y * dpr;
-    const pw = from.w * dpr;
-    const ph = from.h * dpr;
-    if (x < px || y < py || w > pw || h > ph) {
-      ctx.beginPath();
-      ctx.rect(x, y, w, h);
-      ctx.rect(px, py, pw, ph);
-      ctx.fillStyle = "rgba(255, 200, 44, 0.11)";
-      ctx.fill("evenodd");
-    }
-
-    ctx.strokeStyle = "#ffc82c";
-    ctx.lineWidth = Math.max(2, 2 * dpr);
-    ctx.shadowColor = "rgba(255, 200, 44, 0.7)";
-    ctx.shadowBlur = 16 * dpr;
-    ctx.strokeRect(x, y, w, h);
-
-    if (t < 1) {
-      ring.__wave = requestAnimationFrame(draw);
-    } else {
-      ctx.clearRect(0, 0, ring.width, ring.height);
-      ring.__wave = 0;
-    }
-  };
-
-  ring.__wave = requestAnimationFrame(draw);
 }
 
 function setStatus(text) {
