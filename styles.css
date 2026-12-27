@@ -61,65 +61,15 @@ body {
   z-index: 0;
 }
 
-/* Та сама хвиля, але на весь екран — спалахує, коли кадр став. */
-.flash {
+/* Рамка, що вилітає від країв фото до країв екрана. Малюється в канвасі
+   на весь екран: тільки контур, тож саме фото вона не накриває. */
+.ring {
   position: fixed;
   inset: 0;
-  background:
-    radial-gradient(
-      62% 62% at 50% 44%,
-      rgba(255, 216, 104, 0.95),
-      rgba(255, 200, 44, 0.35) 46%,
-      transparent 78%
-    ),
-    radial-gradient(
-      46% 52% at 12% 10%,
-      rgba(255, 200, 44, 0.72),
-      transparent 80%
-    ),
-    radial-gradient(
-      46% 52% at 88% 16%,
-      rgba(255, 140, 40, 0.62),
-      transparent 80%
-    ),
-    linear-gradient(0deg, rgba(255, 160, 40, 0.34), transparent 52%);
-  opacity: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  /* Поверх контенту: хвиля проходить по всьому екрану, а не під картками. */
-  z-index: 2;
-  mix-blend-mode: screen;
-  will-change: opacity, transform;
-}
-
-@keyframes flash-wave {
-  0% {
-    opacity: 0;
-    transform: scale(0.72);
-  }
-  10% {
-    opacity: 0.9;
-    transform: scale(0.96);
-  }
-  26% {
-    opacity: 0.25;
-    transform: scale(1.02);
-  }
-  40% {
-    opacity: 0.75;
-    transform: scale(1.06);
-  }
-  62% {
-    opacity: 0.18;
-    transform: scale(1.12);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.22);
-  }
-}
-
-body.is-celebrating .flash {
-  animation: flash-wave 1400ms ease-out;
+  z-index: 3;
 }
 
 .hero,
@@ -289,18 +239,6 @@ body.is-celebrating .flash {
 }
 
 /* Один спалах акценту, коли кадр «став»: межа між анімацією і результатом. */
-@keyframes result-settle {
-  from {
-    box-shadow: 0 0 0 0 rgba(255, 200, 44, 0.45);
-  }
-  to {
-    box-shadow: 0 0 0 18px rgba(255, 200, 44, 0);
-  }
-}
-
-.result.is-settled canvas {
-  animation: result-settle 900ms ease-out;
-}
 
 .busy {
   position: absolute;

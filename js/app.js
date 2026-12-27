@@ -44,6 +44,7 @@ const els = {
   busy: document.getElementById("busy"),
   busyLabel: document.getElementById("busyLabel"),
   status: document.getElementById("status"),
+  ring: document.getElementById("ring"),
   downloadBtn: document.getElementById("downloadBtn"),
   changeBtn: document.getElementById("changeBtn"),
 };
@@ -131,15 +132,66 @@ function playPuk() {
   }
 }
 
-/** Фінальний акорд: спалах хвилі на весь екран, дотик по кадру і звук. */
+/**
+ * Фінальний акорд: рамка стартує рівно по краях фото, розходиться до країв
+ * екрана і там розчиняється. Всередині рамки порожньо, тож фото не накриває.
+ */
 function celebrate() {
-  document.body.classList.add("is-celebrating");
-  els.result.classList.add("is-settled");
   playPuk();
-  setTimeout(() => {
-    document.body.classList.remove("is-celebrating");
-    els.result.classList.remove("is-settled");
-  }, 1400);
+  if (els.ring) playRingWave();
+}
+
+function playRingWave() {
+  const ring = els.ring;
+  const canvas = els.outputPixels.getBoundingClientRect();
+  if (!canvas.width) return;
+
+  const reduced = prefersReducedMotion();
+  const duration = reduced ? 240 : 1250;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const viewW = window.innerWidth;
+  const viewH = window.innerHeight;
+
+  ring.width = Math.round(viewW * dpr);
+  ring.height = Math.round(viewH * dpr);
+  const ctx = ring.getContext("2d");
+  if (!ctx) return;
+
+  const from = { x: canvas.left, y: canvas.top, w: canvas.width, h: canvas.height };
+  const to = { x: 0, y: 0, w: viewW, h: viewH };
+
+  if (ring.__wave) cancelAnimationFrame(ring.__wave);
+  const startedAt = performance.now();
+
+  const draw = (now) => {
+    const t = Math.min(1, (now - startedAt) / duration);
+    // smoothstep: рамка спершу видимо відривається від фото, а не рветься одразу
+    const grow = t * t * (3 - 2 * t);
+    // Тримаємось на повній яскравості, поки рамка летить, і гаснемо на краях.
+    const alpha = t < 0.68 ? 1 : 1 - (t - 0.68) / 0.32;
+
+    const x = (from.x + (to.x - from.x) * grow) * dpr;
+    const y = (from.y + (to.y - from.y) * grow) * dpr;
+    const w = (from.w + (to.w - from.w) * grow) * dpr;
+    const h = (from.h + (to.h - from.h) * grow) * dpr;
+
+    ctx.clearRect(0, 0, ring.width, ring.height);
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.strokeStyle = "#ffc82c";
+    ctx.lineWidth = Math.max(2, 2 * dpr);
+    ctx.shadowColor = "rgba(255, 200, 44, 0.7)";
+    ctx.shadowBlur = 16 * dpr;
+    ctx.strokeRect(x, y, w, h);
+
+    if (t < 1) {
+      ring.__wave = requestAnimationFrame(draw);
+    } else {
+      ctx.clearRect(0, 0, ring.width, ring.height);
+      ring.__wave = 0;
+    }
+  };
+
+  ring.__wave = requestAnimationFrame(draw);
 }
 
 function setStatus(text) {
