@@ -8,6 +8,8 @@ import {
 const PODRO_URL = "./podro.png";
 /** Звук на фінальний спалах. Маленький mp3, тягнеться ліниво. */
 const PUK_URL = "./sfx/puk.mp3";
+/** Що розлітається від рамки, коли кадр став. */
+const BURST_EMOJI = ["🔨", "☕", "💩", "☣️", "💨"];
 const SEED = 0x9e3779b9;
 
 /**
@@ -45,6 +47,7 @@ const els = {
   busyLabel: document.getElementById("busyLabel"),
   status: document.getElementById("status"),
   ring: document.getElementById("ring"),
+  burst: document.getElementById("burst"),
   downloadBtn: document.getElementById("downloadBtn"),
   changeBtn: document.getElementById("changeBtn"),
 };
@@ -139,6 +142,86 @@ function playPuk() {
 function celebrate() {
   playPuk();
   if (els.ring) playRingWave();
+  playBurst();
+}
+
+/**
+ * Смайлики розлітаються врізнобіч від рамки фото: стартують на її краях,
+ * летять назовні з обертанням і тануть. Далі рамки не живуть.
+ */
+function playBurst() {
+  const burst = els.burst;
+  const photo = els.outputPixels.getBoundingClientRect();
+  if (!burst || !photo.width || prefersReducedMotion()) return;
+
+  const cx = photo.left + photo.width / 2;
+  const cy = photo.top + photo.height / 2;
+  const viewW = window.innerWidth;
+  const viewH = window.innerHeight;
+  const margin = 56;
+
+  burst.textContent = "";
+  const count = 16;
+
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    // точка на рамці фото саме в цьому напрямку
+    const edge = Math.min(
+      Math.abs(dx) > 0.001 ? photo.width / 2 / Math.abs(dx) : Infinity,
+      Math.abs(dy) > 0.001 ? photo.height / 2 / Math.abs(dy) : Infinity,
+    );
+    const startX = cx + dx * edge;
+    const startY = cy + dy * edge;
+
+    // Скільки місця лишилось до краю екрана в цьому напрямку — далі не летимо,
+    // інакше смайлик зникає за крайом ще до того, як його встигли побачити.
+    const roomX = (dx > 0 ? viewW - margin - startX : startX - margin) / Math.abs(dx || 1);
+    const roomY = (dy > 0 ? viewH - margin - startY : startY - margin) / Math.abs(dy || 1);
+    const distance = Math.max(
+      70,
+      Math.min(150 + Math.random() * 260, roomX, roomY),
+    );
+
+    const size = 22 + Math.random() * 22;
+    const spin = (Math.random() - 0.5) * 340;
+
+    const item = document.createElement("span");
+    item.className = "burst__item";
+    item.textContent = BURST_EMOJI[i % BURST_EMOJI.length];
+    item.style.left = `${startX}px`;
+    item.style.top = `${startY}px`;
+    item.style.fontSize = `${size}px`;
+    burst.append(item);
+
+    const animation = item.animate(
+      [
+        { transform: "translate(-50%, -50%) scale(0.4) rotate(0deg)", opacity: 0 },
+        {
+          transform: "translate(-50%, -50%) scale(1) rotate(0deg)",
+          opacity: 1,
+          offset: 0.16,
+        },
+        {
+          transform: `translate(calc(-50% + ${dx * distance * 0.75}px), calc(-50% + ${dy * distance * 0.75}px)) scale(1.05) rotate(${spin * 0.7}deg)`,
+          opacity: 1,
+          offset: 0.62,
+        },
+        {
+          transform: `translate(calc(-50% + ${dx * distance}px), calc(-50% + ${dy * distance}px)) scale(1.1) rotate(${spin}deg)`,
+          opacity: 0,
+        },
+      ],
+      {
+        duration: 900 + Math.random() * 300,
+        delay: Math.random() * 160,
+        easing: "cubic-bezier(0.16, 0.7, 0.3, 1)",
+        fill: "forwards",
+      },
+    );
+    animation.onfinish = () => item.remove();
+  }
 }
 
 function playRingWave() {
@@ -147,7 +230,7 @@ function playRingWave() {
   if (!photo.width) return;
 
   const reduced = prefersReducedMotion();
-  const duration = reduced ? 200 : 830;
+  const duration = reduced ? 180 : 640;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const viewW = window.innerWidth;
   const viewH = window.innerHeight;
