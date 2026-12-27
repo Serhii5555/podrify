@@ -37,7 +37,7 @@ jobs:
       - name: Зібрати статичний сайт
         run: |
           mkdir -p _site
-          cp -r index.html styles.css js podro.png .nojekyll _site/
+          cp -r index.html styles.css js sfx podro.png .nojekyll _site/
 
       - uses: actions/configure-pages@v5
 
