@@ -232,6 +232,20 @@ body {
   border-radius: 14px;
 }
 
+/* Один спалах акценту, коли кадр «став»: межа між анімацією і результатом. */
+@keyframes result-settle {
+  from {
+    box-shadow: 0 0 0 0 rgba(255, 200, 44, 0.45);
+  }
+  to {
+    box-shadow: 0 0 0 18px rgba(255, 200, 44, 0);
+  }
+}
+
+.result.is-settled canvas {
+  animation: result-settle 900ms ease-out;
+}
+
 .result__caption {
   display: flex;
   justify-content: center;

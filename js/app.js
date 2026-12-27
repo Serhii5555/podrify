@@ -3,9 +3,9 @@ import {
   centerCropRect,
   createSolver,
   detailWeights,
-} from './podro-core.js';
+} from "./podro-core.js";
 
-const PODRO_URL = './podro.png';
+const PODRO_URL = "./podro.png";
 const SEED = 0x9e3779b9;
 
 /**
@@ -15,8 +15,16 @@ const SEED = 0x9e3779b9;
 const ATTEMPTS_PER_PIXEL = 1024;
 const TOTAL_ATTEMPTS_CAP = 16_000_000;
 
-/** Скільком мілісекундам роботи віддається один кадр уточнення. */
-const SLICE_MS = 40;
+/**
+ * Скільки триває сама перестановка — не «щойно пораховано», а видима анімація:
+ * оригінал → перемішування → Подро. Солвер іде за розкладом, тому картинка
+ * змінюється весь цей час, а не за перші 200 мс.
+ */
+const REVEAL_MS = 3200;
+/** Скільки стояти на оригіналі, поки око встигає його прочитати. */
+const HOLD_ORIGINAL_MS = 360;
+/** Скільком мілісекундам роботи віддається один кадр анімації. */
+const FRAME_MS = 10;
 
 /**
  * Єдині параметри застосунку: сітка 128×128 (як пресети Obamify) і близькість 22.
@@ -26,23 +34,23 @@ const GRID = 128;
 const PROXIMITY = 22;
 
 const els = {
-  fileInput: document.getElementById('fileInput'),
-  dropzone: document.getElementById('dropzone'),
-  result: document.getElementById('result'),
-  output: document.getElementById('output'),
-  outputPixels: document.getElementById('outputPixels'),
-  resultMeta: document.getElementById('resultMeta'),
-  busy: document.getElementById('busy'),
-  busyLabel: document.getElementById('busyLabel'),
-  status: document.getElementById('status'),
-  downloadBtn: document.getElementById('downloadBtn'),
-  changeBtn: document.getElementById('changeBtn'),
-  thumb: document.getElementById('originalThumb'),
+  fileInput: document.getElementById("fileInput"),
+  dropzone: document.getElementById("dropzone"),
+  result: document.getElementById("result"),
+  output: document.getElementById("output"),
+  outputPixels: document.getElementById("outputPixels"),
+  resultMeta: document.getElementById("resultMeta"),
+  busy: document.getElementById("busy"),
+  busyLabel: document.getElementById("busyLabel"),
+  status: document.getElementById("status"),
+  downloadBtn: document.getElementById("downloadBtn"),
+  changeBtn: document.getElementById("changeBtn"),
+  thumb: document.getElementById("originalThumb"),
 };
 
-const outCtx = els.output.getContext('2d');
-const lowCtx = els.outputPixels.getContext('2d', { willReadFrequently: true });
-const thumbCtx = els.thumb.getContext('2d');
+const outCtx = els.output.getContext("2d");
+const lowCtx = els.outputPixels.getContext("2d", { willReadFrequently: true });
+const thumbCtx = els.thumb.getContext("2d");
 
 /**
  * У скільки разів збільшувати сітку в канвасі: ціле число, щоб кожен піксель
@@ -72,7 +80,16 @@ const podroWeightsCache = new Map();
 /* ------------------------------------------------------------------ */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const formatNumber = (value) => value.toLocaleString('uk-UA');
+const formatNumber = (value) => value.toLocaleString("uk-UA");
+
+/**
+ * Різкий старт і довге затухання — як і сам солвер: спершу великі перестановки,
+ * потім дрібне доуточнення. Крива тримає картинку в русі всю анімацію.
+ */
+const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+
+const prefersReducedMotion = () =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function setStatus(text) {
   els.status.textContent = text;
@@ -83,7 +100,8 @@ function setBusy(isBusy, label) {
   els.busy.hidden = !isBusy;
   if (label) els.busyLabel.textContent = label;
   els.changeBtn.disabled = isBusy || !state.ready;
-  els.downloadBtn.disabled = isBusy || state.refining || !state.ready || !state.hasResult;
+  els.downloadBtn.disabled =
+    isBusy || state.refining || !state.ready || !state.hasResult;
 }
 
 /**
@@ -109,7 +127,7 @@ function withTimeout(promise, ms, message) {
 
 /** Канвас заданого розміру. */
 function makeCanvas(size) {
-  const canvas = document.createElement('canvas');
+  const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   return canvas;
@@ -133,9 +151,10 @@ function extractRgb(rgba, count) {
 function loadPodro() {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.decoding = 'async';
+    img.decoding = "async";
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('podro.png не знайдено у корені сайту'));
+    img.onerror = () =>
+      reject(new Error("podro.png не знайдено у корені сайту"));
     img.src = PODRO_URL;
   });
 }
@@ -146,14 +165,14 @@ function loadPodro() {
  */
 async function decodeImage(file) {
   // 1. Найшвидший шлях: декодування поза головним потоком.
-  if (typeof createImageBitmap === 'function') {
-    const attempts = [{ imageOrientation: 'from-image' }, undefined];
+  if (typeof createImageBitmap === "function") {
+    const attempts = [{ imageOrientation: "from-image" }, undefined];
     for (const options of attempts) {
       try {
         const bitmap = await withTimeout(
           createImageBitmap(file, options),
           8000,
-          'createImageBitmap не відповів',
+          "createImageBitmap не відповів",
         );
         return {
           source: bitmap,
@@ -170,15 +189,20 @@ async function decodeImage(file) {
   // 2. Універсальний шлях через <img> — працює скрізь, включно з EXIF-поворотом.
   const url = URL.createObjectURL(file);
   const img = new Image();
-  img.decoding = 'async';
+  img.decoding = "async";
 
   try {
     const loaded = new Promise((resolve, reject) => {
       img.onload = () => resolve();
-      img.onerror = () => reject(new Error('браузер не зміг прочитати файл як зображення'));
+      img.onerror = () =>
+        reject(new Error("браузер не зміг прочитати файл як зображення"));
     });
     img.src = url;
-    await withTimeout(loaded, 20000, 'декодування зображення триває надто довго');
+    await withTimeout(
+      loaded,
+      20000,
+      "декодування зображення триває надто довго",
+    );
     return {
       source: img,
       width: img.naturalWidth || img.width,
@@ -200,10 +224,10 @@ function podroPixels(grid) {
   if (podroPixelsCache.has(grid)) return podroPixelsCache.get(grid);
 
   const canvas = makeCanvas(grid);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.fillStyle = '#000';
+  ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, grid, grid);
   ctx.drawImage(state.podro, 0, 0, grid, grid);
 
@@ -230,12 +254,22 @@ function podroWeights(grid) {
  */
 function sourcePixels(source, crop, grid) {
   const canvas = makeCanvas(grid);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.fillStyle = '#ffffff';
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, grid, grid);
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, crop.sx, crop.sy, crop.size, crop.size, 0, 0, grid, grid);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(
+    source,
+    crop.sx,
+    crop.sy,
+    crop.size,
+    crop.size,
+    0,
+    0,
+    grid,
+    grid,
+  );
 
   const imageData = ctx.getImageData(0, 0, grid, grid);
   return {
@@ -247,7 +281,7 @@ function sourcePixels(source, crop, grid) {
 /** Малює оригінал (кроп 1:1) у маленький канвас у панелі. */
 function paintThumbnail(source, crop) {
   thumbCtx.imageSmoothingEnabled = true;
-  thumbCtx.imageSmoothingQuality = 'high';
+  thumbCtx.imageSmoothingQuality = "high";
   thumbCtx.clearRect(0, 0, els.thumb.width, els.thumb.height);
   thumbCtx.drawImage(
     source,
@@ -296,7 +330,17 @@ function makePainter(pixels, grid) {
     lowCtx.putImageData(low, 0, 0);
 
     outCtx.clearRect(0, 0, els.output.width, els.output.height);
-    outCtx.drawImage(els.outputPixels, 0, 0, grid, grid, 0, 0, els.output.width, els.output.height);
+    outCtx.drawImage(
+      els.outputPixels,
+      0,
+      0,
+      grid,
+      grid,
+      0,
+      0,
+      els.output.width,
+      els.output.height,
+    );
   };
 }
 
@@ -321,15 +365,23 @@ async function podrify(file) {
       proximity: PROXIMITY,
       weights: podroWeights(grid),
       seed: SEED,
-      iterations: Math.min(grid * grid * ATTEMPTS_PER_PIXEL, TOTAL_ATTEMPTS_CAP),
+      iterations: Math.min(
+        grid * grid * ATTEMPTS_PER_PIXEL,
+        TOTAL_ATTEMPTS_CAP,
+      ),
     });
 
     const paint = makePainter(pixels, grid);
     paint(solver.assignment);
 
+    // Той самий кадр без перестановки: клітинка i = піксель i. Це «до».
+    const identity = new Int32Array(grid * grid);
+    for (let i = 0; i < identity.length; i++) identity[i] = i;
+
     return {
       solver,
       paint,
+      identity,
       grid,
       cropped: crop.size !== width || crop.size !== height,
     };
@@ -338,18 +390,79 @@ async function podrify(file) {
   }
 }
 
+/**
+ * Показує перетворення, а не лише результат: спершу оригінал на мить, далі
+ * сітка сходиться до Подро за {@link REVEAL_MS}. Солвер не виконує весь бюджет
+ * одразу — кожен кадр він доробляє рівно стільки, скільки вимагає крива, тому
+ * картинка помітно змінюється всю анімацію, а не за перші 200 мс.
+ */
+function playReveal(solver, paint, identity, runId) {
+  const reduced = prefersReducedMotion();
+  const revealMs = reduced ? 500 : REVEAL_MS;
+  const holdOriginal = reduced ? 0 : HOLD_ORIGINAL_MS;
+
+  return new Promise((resolve) => {
+    const tileCount = identity.length;
+    let chunk = Math.max(4000, Math.round(tileCount * 4));
+
+    paint(identity);
+    setStatus("Розкладаю сітку 128×128…");
+
+    const run = async () => {
+      if (holdOriginal > 0) await sleep(holdOriginal);
+      if (runId !== state.runId) return resolve();
+
+      const startedAt = performance.now();
+      const frame = () => {
+        if (runId !== state.runId) return resolve();
+
+        const elapsed = performance.now() - startedAt;
+        const target = easeOutCubic(Math.min(1, elapsed / revealMs));
+
+        const frameStart = performance.now();
+        while (
+          !solver.done &&
+          solver.progress < target &&
+          performance.now() - frameStart < FRAME_MS
+        ) {
+          solver.advance(chunk);
+        }
+
+        // Тримаємо розмір порції так, щоб кадр у кадр потрапляти в криву.
+        if (solver.progress < target) {
+          chunk = Math.min(2_000_000, Math.round(chunk * 1.4));
+        } else {
+          chunk = Math.max(1000, Math.round(chunk * 0.7));
+        }
+
+        paint(solver.assignment);
+        const shown = Math.round(Math.max(target, solver.progress) * 100);
+        setStatus(`Перемішую пікселі… ${Math.min(100, shown)}%`);
+
+        if (solver.done) return resolve();
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    };
+
+    run();
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Обробка файлу                                                      */
 /* ------------------------------------------------------------------ */
 
 async function handleFile(file) {
   if (!file) return;
-  if (!file.type.startsWith('image/')) {
-    setStatus(`«${file.name || 'файл'}» не схоже на зображення. Обери PNG, JPG або WebP.`);
+  if (!file.type.startsWith("image/")) {
+    setStatus(
+      `«${file.name || "файл"}» не схоже на зображення. Обери PNG, JPG або WebP.`,
+    );
     return;
   }
   if (!state.podro) {
-    setStatus('Фото Подро ще не завантажилось — спробуй за секунду.');
+    setStatus("Фото Подро ще не завантажилось — спробуй за секунду.");
     return;
   }
 
@@ -357,59 +470,55 @@ async function handleFile(file) {
   const runId = (state.runId += 1);
   const started = performance.now();
 
-  setBusy(true, 'Готую зображення…');
+  setBusy(true, "Готую зображення…");
   await sleep(0);
 
   try {
-    const { solver, paint, grid, cropped: wasCropped } = await podrify(file);
+    const {
+      solver,
+      paint,
+      identity,
+      grid,
+      cropped: wasCropped,
+    } = await podrify(file);
     if (runId !== state.runId) return;
 
     state.hasResult = true;
     state.refining = true;
     els.result.hidden = false;
     els.dropzone.hidden = true;
-    document.body.classList.add('has-result');
+    document.body.classList.add("has-result");
     paint(solver.assignment);
 
     const tiles = grid * grid;
-    const cropped = wasCropped ? ' · обрізано до 1:1 по центру' : '';
+    const cropped = wasCropped ? " · обрізано до 1:1 по центру" : "";
     els.resultMeta.textContent = `${formatNumber(tiles)} пікселів (${grid}×${grid})${cropped}`;
 
     setBusy(false);
     els.result.focus({ preventScroll: true });
 
-    // Прогресивне уточнення: кадр за кадром, як оновлення превʼю в Obamify.
-    let slice = Math.max(5000, Math.round(tiles * 8));
-    while (!solver.done) {
-      if (runId !== state.runId) return;
+    await playReveal(solver, paint, identity, runId);
+    if (runId !== state.runId) return;
 
-      const t0 = performance.now();
-      solver.advance(slice);
-      if (runId !== state.runId) return;
-      paint(solver.assignment);
-      setStatus(`Уточнюю… ${Math.round(solver.progress * 100)}%`);
-      await sleep(0);
-      if (runId !== state.runId) return;
-
-      const spent = performance.now() - t0;
-      if (spent < SLICE_MS * 0.6) {
-        slice = Math.min(3_000_000, Math.round(slice * 1.6));
-      } else if (spent > SLICE_MS * 1.6) {
-        slice = Math.max(2000, Math.round(slice * 0.6));
-      }
-    }
+    // Один короткий «дотик» по готовому кадру — і все, більше нічого не рухається.
+    els.result.classList.add("is-settled");
+    setTimeout(() => els.result.classList.remove("is-settled"), 900);
 
     state.refining = false;
     els.downloadBtn.disabled = false;
 
     const seconds = ((performance.now() - started) / 1000).toFixed(2);
-    setStatus(`Готово за ${seconds} с · сітка ${grid}×${grid} · ${formatNumber(tiles)} пікселів.`);
+    setStatus(
+      `Готово за ${seconds} с · сітка ${grid}×${grid} · ${formatNumber(tiles)} пікселів.`,
+    );
   } catch (error) {
     if (runId !== state.runId) return;
     console.error(error);
     state.refining = false;
     setBusy(false);
-    setStatus(`Не вдалося обробити зображення: ${error.message}. Спробуй інший файл.`);
+    setStatus(
+      `Не вдалося обробити зображення: ${error.message}. Спробуй інший файл.`,
+    );
   }
 }
 
@@ -417,74 +526,77 @@ async function handleFile(file) {
 /* Події                                                              */
 /* ------------------------------------------------------------------ */
 
-els.fileInput.addEventListener('change', (event) => {
+els.fileInput.addEventListener("change", (event) => {
   const file = event.target.files?.[0];
-  event.target.value = '';
+  event.target.value = "";
   handleFile(file);
 });
 
-els.changeBtn.addEventListener('click', () => els.fileInput.click());
+els.changeBtn.addEventListener("click", () => els.fileInput.click());
 
-els.dropzone.addEventListener('click', () => els.fileInput.click());
+els.dropzone.addEventListener("click", () => els.fileInput.click());
 
-els.downloadBtn.addEventListener('click', () => {
+els.downloadBtn.addEventListener("click", () => {
   if (!state.hasResult) return;
   const name = `podrified-${GRID}x${GRID}.png`;
   const finish = (url) => {
-    const link = document.createElement('a');
+    const link = document.createElement("a");
     link.href = url;
     link.download = name;
     document.body.append(link);
     link.click();
     link.remove();
-    if (url.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(url), 4000);
+    if (url.startsWith("blob:"))
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
   if (els.output.toBlob) {
     els.output.toBlob((blob) => {
       if (!blob) {
-        setStatus('Браузер не зміг зберегти PNG. Спробуй інший браузер.');
+        setStatus("Браузер не зміг зберегти PNG. Спробуй інший браузер.");
         return;
       }
       finish(URL.createObjectURL(blob));
-    }, 'image/png');
+    }, "image/png");
   } else {
-    finish(els.output.toDataURL('image/png'));
+    finish(els.output.toDataURL("image/png"));
   }
 });
 
 // Drag & drop на всю сторінку — щоб файл нікуди не «відкривався».
 let dragDepth = 0;
-window.addEventListener('dragenter', (event) => {
-  if (!event.dataTransfer?.types?.includes('Files')) return;
+window.addEventListener("dragenter", (event) => {
+  if (!event.dataTransfer?.types?.includes("Files")) return;
   event.preventDefault();
   dragDepth += 1;
-  els.dropzone.classList.add('is-drag');
+  els.dropzone.classList.add("is-drag");
 });
 
-window.addEventListener('dragover', (event) => {
-  if (!event.dataTransfer?.types?.includes('Files')) return;
+window.addEventListener("dragover", (event) => {
+  if (!event.dataTransfer?.types?.includes("Files")) return;
   event.preventDefault();
-  event.dataTransfer.dropEffect = 'copy';
+  event.dataTransfer.dropEffect = "copy";
 });
 
-window.addEventListener('dragleave', (event) => {
-  if (!event.dataTransfer?.types?.includes('Files')) return;
+window.addEventListener("dragleave", (event) => {
+  if (!event.dataTransfer?.types?.includes("Files")) return;
   dragDepth = Math.max(0, dragDepth - 1);
-  if (dragDepth === 0) els.dropzone.classList.remove('is-drag');
+  if (dragDepth === 0) els.dropzone.classList.remove("is-drag");
 });
 
-window.addEventListener('drop', (event) => {
+window.addEventListener("drop", (event) => {
   if (!event.dataTransfer?.files?.length) return;
   event.preventDefault();
   dragDepth = 0;
-  els.dropzone.classList.remove('is-drag');
+  els.dropzone.classList.remove("is-drag");
   handleFile(event.dataTransfer.files[0]);
 });
 
-window.addEventListener('paste', (event) => {
+window.addEventListener("paste", (event) => {
   const items = Array.from(event.clipboardData?.items ?? []);
-  const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'));
+  const imageItem = items.find(
+    (item) => item.kind === "file" && item.type.startsWith("image/"),
+  );
   if (!imageItem) return;
   event.preventDefault();
   handleFile(imageItem.getAsFile());
@@ -498,13 +610,19 @@ async function start() {
   els.thumb.hidden = true;
 
   try {
-    state.podro = await withTimeout(loadPodro(), 15000, 'podro.png не встиг завантажитись');
+    state.podro = await withTimeout(
+      loadPodro(),
+      15000,
+      "podro.png не встиг завантажитись",
+    );
     state.ready = true;
     els.changeBtn.disabled = false;
-    setStatus('Обери картинку — і вона стане Подро.');
+    setStatus("перетвори на подро");
   } catch (error) {
     console.error(error);
-    setStatus('Не вдалося завантажити podro.png. Переконайся, що файл лежить у корені сайту.');
+    setStatus(
+      "Не вдалося завантажити podro.png. Переконайся, що файл лежить у корені сайту.",
+    );
   }
 }
 
