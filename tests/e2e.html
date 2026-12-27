@@ -255,6 +255,40 @@
         const dOutPodro = meanAbsDiff(outPixels, podroPixels(grid));
         const dInPodro = meanAbsDiff(referencePixels(grid), podroPixels(grid));
 
+        /** Показ не має згладжувати: видимий канвас — точне ціле збільшення сітки. */
+        const nearestCheck = (() => {
+          const px = g('outputPixels');
+          const size = px.width;
+          const low = px.getContext('2d').getImageData(0, 0, size, size).data;
+          const vis = g('output');
+          const scale = vis.width / size;
+          const vdata = vis.getContext('2d').getImageData(0, 0, vis.width, vis.height).data;
+          let mismatchedPixels = 0;
+          for (let y = 0; y < vis.height; y++) {
+            const sy = Math.floor(y / scale);
+            for (let x = 0; x < vis.width; x++) {
+              const sx = Math.floor(x / scale);
+              const si = (sy * size + sx) * 4;
+              const di = (y * vis.width + x) * 4;
+              if (
+                vdata[di] !== low[si] ||
+                vdata[di + 1] !== low[si + 1] ||
+                vdata[di + 2] !== low[si + 2]
+              ) {
+                mismatchedPixels += 1;
+              }
+            }
+          }
+          return {
+            grid: size,
+            canvas: vis.width,
+            scale,
+            integerScale: Number.isInteger(scale),
+            mismatchedPixels,
+            smoothed: mismatchedPixels > 0,
+          };
+        })();
+
         // --- зміна щільності сітки після завантаження має перерахувати все ---
         let second = { grid, requestedGrid: grid, exact: true };
         const otherGrid = grid === 64 ? 32 : 64;
@@ -284,6 +318,7 @@
           config: { grid: wantGrid || 128, format: wantFormat, proximity: wantProximity ?? 13 },
           first,
           second,
+          nearest: nearestCheck,
           rerenderMeta: meta,
           meanAbsDiffOutVsPodro: +dOutPodro.toFixed(2),
           meanAbsDiffInVsPodro: +dInPodro.toFixed(2),
@@ -295,6 +330,8 @@
             first.exact &&
             second.exact &&
             (skipRerender || second.grid === otherGrid) &&
+            nearestCheck.mismatchedPixels === 0 &&
+            nearestCheck.integerScale &&
             ((wantProximity ?? 13) > 0 || dOutPodro < dInPodro * 0.9) &&
             report.errors.length === 0,
         });

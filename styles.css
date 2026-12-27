@@ -186,6 +186,8 @@ body {
   border-radius: 14px;
   background: #17140c;
   border: 1px solid var(--line);
+  /* Результат — справжні пікселі: хай браузер не милить їх при масштабуванні. */
+  image-rendering: pixelated;
 }
 
 .result__caption {

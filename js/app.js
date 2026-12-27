@@ -48,6 +48,14 @@ const els = {
 };
 
 const outCtx = els.output.getContext('2d');
+
+/**
+ * У скільки разів збільшувати сітку в канвасі: ціле число, щоб кожен піксель
+ * результату ставав рівним квадратом без жодної інтерполяції.
+ */
+function pixelScale(grid) {
+  return Math.max(1, Math.round(OUTPUT_SIZE / grid));
+}
 const lowCtx = els.outputPixels.getContext('2d', { willReadFrequently: true });
 const thumbCtx = els.thumb.getContext('2d');
 
@@ -268,16 +276,26 @@ function paintThumbnail(source, crop) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Переставляє пікселі на сітці (1 клітинка = 1 піксель) і показує результат,
- * плавно збільшений до OUTPUT_SIZE — так само, як Obamify показує свої превʼю.
+ * Переставляє пікселі на сітці (1 клітинка = 1 піксель) і показує результат.
+ *
+ * Збільшення робиться цілим множником із вимкненим згладжуванням, тому кожен
+ * піксель результату стає рівним квадратом: жодних розмитих проміжних кольорів,
+ * усе, що видно, — реальні пікселі вхідного фото. Обрізаний до 1024 PNG
+ * виходить таким самим, лише більшим.
  */
 function makePainter(pixels, grid) {
   const n = grid * grid;
+  const scale = pixelScale(grid);
+
   els.outputPixels.width = grid;
   els.outputPixels.height = grid;
+  els.output.width = grid * scale;
+  els.output.height = grid * scale;
 
   const low = new ImageData(grid, grid);
   const low32 = new Uint32Array(low.data.buffer);
+
+  outCtx.imageSmoothingEnabled = false;
 
   return (assignment) => {
     for (let cell = 0; cell < n; cell++) {
@@ -285,10 +303,8 @@ function makePainter(pixels, grid) {
     }
     lowCtx.putImageData(low, 0, 0);
 
-    outCtx.imageSmoothingEnabled = true;
-    outCtx.imageSmoothingQuality = 'high';
-    outCtx.clearRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
-    outCtx.drawImage(els.outputPixels, 0, 0, grid, grid, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+    outCtx.clearRect(0, 0, els.output.width, els.output.height);
+    outCtx.drawImage(els.outputPixels, 0, 0, grid, grid, 0, 0, els.output.width, els.output.height);
   };
 }
 
@@ -529,8 +545,6 @@ window.addEventListener('paste', (event) => {
 /* ------------------------------------------------------------------ */
 
 async function start() {
-  els.output.width = OUTPUT_SIZE;
-  els.output.height = OUTPUT_SIZE;
   els.gridHint.textContent = GRID_HINTS[state.grid];
   els.thumb.hidden = true;
   showProximity(state.proximity);
