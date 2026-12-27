@@ -19,11 +19,11 @@ const TOTAL_ATTEMPTS_CAP = 16_000_000;
 const SLICE_MS = 40;
 
 /**
- * Єдині параметри застосунку: сітка 128×128 (як пресети Obamify) і близькість 20.
+ * Єдині параметри застосунку: сітка 128×128 (як пресети Obamify) і близькість 22.
  * Налаштувань в інтерфейсі немає — усе фото перетворюється однаково.
  */
 const GRID = 128;
-const PROXIMITY = 20;
+const PROXIMITY = 22;
 
 const els = {
   fileInput: document.getElementById('fileInput'),
