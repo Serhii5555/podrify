@@ -13,12 +13,13 @@
   <meta property="og:description" content="Будь-яке зображення стає Подро. Ті самі пікселі — інший порядок." />
   <meta property="og:type" content="website" />
   <link rel="icon"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffc82c'/%3E%3Ccircle cx='11.5' cy='13' r='2.4' fill='%23161209'/%3E%3Ccircle cx='20.5' cy='13' r='2.4' fill='%23161209'/%3E%3Cpath d='M10 20.5c1.6 2.2 3.6 3.3 6 3.3s4.4-1.1 6-3.3' stroke='%23161209' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffc82c'/%3E%3Ccircle cx='11.5' cy='13' r='2.4' fill='%23161209'/%3E%3Ccircle cx='20.5' cy='13' r='2.4' fill='%23161209'/%3E%3Cpath d='M10 20.5c1.6 2.2 3.6 3.3 6 3.3s4.4-1.1 6-3.3' stroke='%23161209' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 
 <body>
   <div class="glow" aria-hidden="true"></div>
+  <div class="flash" aria-hidden="true"></div>
 
   <header class="hero">
     <h1>podrify</h1>
@@ -29,7 +30,7 @@
       <button type="button" class="dropzone" id="dropzone">
         <span class="dropzone__icon" aria-hidden="true">
           <svg viewBox="0 0 48 48" width="48" height="48" fill="none">
-            <rect x="4.5" y="4.5" width="39" height="39" rx="10" stroke="currentColor" stroke-width="2.2"
+            <rect x="4.5" y="4.5" width="39" height="39" stroke="currentColor" stroke-width="2.2"
               stroke-dasharray="5 5" />
             <path d="M24 33V16m0 0-6.5 6.5M24 16l6.5 6.5" stroke="currentColor" stroke-width="2.4"
               stroke-linecap="round" stroke-linejoin="round" />
@@ -59,7 +60,7 @@
 
     <aside class="panel" aria-label="Панель результату">
       <div class="panel__block panel__block--actions">
-        <p class="status" id="status" role="status">перетвори на подро</p>
+        <p class="visually-hidden" id="status" role="status"></p>
         <button type="button" class="btn btn--primary" id="downloadBtn" disabled>
           Завантажити PNG
         </button>

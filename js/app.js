@@ -6,6 +6,8 @@ import {
 } from "./podro-core.js";
 
 const PODRO_URL = "./podro.png";
+/** Звук на фінальний спалах. Маленький mp3, тягнеться ліниво. */
+const PUK_URL = "./sfx/puk.mp3";
 const SEED = 0x9e3779b9;
 
 /**
@@ -20,9 +22,9 @@ const TOTAL_ATTEMPTS_CAP = 16_000_000;
  * оригінал → перемішування → Подро. Солвер іде за розкладом, тому картинка
  * змінюється весь цей час, а не за перші 200 мс.
  */
-const REVEAL_MS = 3200;
+const REVEAL_MS = 4400;
 /** Скільки стояти на оригіналі, поки око встигає його прочитати. */
-const HOLD_ORIGINAL_MS = 360;
+const HOLD_ORIGINAL_MS = 420;
 /** Скільком мілісекундам роботи віддається один кадр анімації. */
 const FRAME_MS = 10;
 
@@ -86,6 +88,59 @@ const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 
 const prefersReducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let pukAudio = null;
+
+/**
+ * Розблокування звуку в межах жесту користувача: частина браузерів (iOS Safari)
+ * не дає грати аудіо через кілька секунд після кліку, якщо його не «торкнули».
+ */
+function unlockPuk() {
+  try {
+    pukAudio ??= new Audio(PUK_URL);
+    pukAudio.muted = true;
+    const started = pukAudio.play();
+    const settle = () => {
+      pukAudio.pause();
+      pukAudio.currentTime = 0;
+      pukAudio.muted = false;
+    };
+    if (started && typeof started.then === "function") {
+      started.then(settle).catch(() => {
+        pukAudio.muted = false;
+      });
+    } else {
+      settle();
+    }
+  } catch {
+    /* без звуку результат той самий */
+  }
+}
+
+/** Один «пук» на фінал. Без звуку — не помилка: браузер міг заблокувати. */
+function playPuk() {
+  try {
+    pukAudio ??= new Audio(PUK_URL);
+    pukAudio.muted = false;
+    pukAudio.currentTime = 0;
+    pukAudio.volume = 0.7;
+    const played = pukAudio.play();
+    if (played && typeof played.catch === "function") played.catch(() => {});
+  } catch {
+    /* немає звуку — не привід ламати результат */
+  }
+}
+
+/** Фінальний акорд: спалах хвилі на весь екран, дотик по кадру і звук. */
+function celebrate() {
+  document.body.classList.add("is-celebrating");
+  els.result.classList.add("is-settled");
+  playPuk();
+  setTimeout(() => {
+    document.body.classList.remove("is-celebrating");
+    els.result.classList.remove("is-settled");
+  }, 1400);
+}
 
 function setStatus(text) {
   els.status.textContent = text;
@@ -387,6 +442,7 @@ function playReveal(solver, paint, identity, runId) {
       if (holdOriginal > 0) await sleep(holdOriginal);
       if (runId !== state.runId) return resolve();
 
+      setStatus("Перемішую пікселі…");
       const startedAt = performance.now();
       const frame = () => {
         if (runId !== state.runId) return resolve();
@@ -411,8 +467,6 @@ function playReveal(solver, paint, identity, runId) {
         }
 
         paint(solver.assignment);
-        const shown = Math.round(Math.max(target, solver.progress) * 100);
-        setStatus(`Перемішую пікселі… ${Math.min(100, shown)}%`);
 
         if (solver.done) return resolve();
         requestAnimationFrame(frame);
@@ -444,6 +498,7 @@ async function handleFile(file) {
   state.file = file;
   const runId = (state.runId += 1);
 
+  unlockPuk();
   setBusy(true, "Готую зображення…");
   await sleep(0);
 
@@ -464,13 +519,11 @@ async function handleFile(file) {
     await playReveal(solver, paint, identity, runId);
     if (runId !== state.runId) return;
 
-    // Один короткий «дотик» по готовому кадру — і все, більше нічого не рухається.
-    els.result.classList.add("is-settled");
-    setTimeout(() => els.result.classList.remove("is-settled"), 900);
+    celebrate();
 
     state.refining = false;
     els.downloadBtn.disabled = false;
-    setStatus("");
+    setStatus("Готово");
   } catch (error) {
     if (runId !== state.runId) return;
     console.error(error);
