@@ -228,6 +228,74 @@ function playBurst() {
   }
 }
 
+function playRingWave() {
+  const ring = els.ring;
+  const photo = els.outputPixels.getBoundingClientRect();
+  if (!photo.width) return;
+
+  const reduced = prefersReducedMotion();
+  const duration = reduced ? 180 : 640;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const viewW = window.innerWidth;
+  const viewH = window.innerHeight;
+
+  ring.width = Math.round(viewW * dpr);
+  ring.height = Math.round(viewH * dpr);
+  const ctx = ring.getContext("2d");
+  if (!ctx) return;
+
+  const from = { x: photo.left, y: photo.top, w: photo.width, h: photo.height };
+  const to = { x: 0, y: 0, w: viewW, h: viewH };
+
+  if (ring.__wave) cancelAnimationFrame(ring.__wave);
+  const startedAt = performance.now();
+
+  const draw = (now) => {
+    const t = Math.min(1, (now - startedAt) / duration);
+    // smoothstep: рамка спершу видимо відривається від фото, а не рветься одразу
+    const grow = t * t * (3 - 2 * t);
+    // Летимо на повній яскравості, а на краях гаснемо разом зі слідом.
+    const alpha = t < 0.62 ? 1 : 1 - (t - 0.62) / 0.38;
+
+    const x = (from.x + (to.x - from.x) * grow) * dpr;
+    const y = (from.y + (to.y - from.y) * grow) * dpr;
+    const w = (from.w + (to.w - from.w) * grow) * dpr;
+    const h = (from.h + (to.h - from.h) * grow) * dpr;
+
+    ctx.clearRect(0, 0, ring.width, ring.height);
+    ctx.globalAlpha = Math.max(0, alpha);
+
+    // Слід: напівпрозора заливка того, що рамка вже пройшла. Внутрішній
+    // прямокутник (саме фото) відрізаний правилом evenodd, тож фото чисте.
+    const px = from.x * dpr;
+    const py = from.y * dpr;
+    const pw = from.w * dpr;
+    const ph = from.h * dpr;
+    if (x < px || y < py || w > pw || h > ph) {
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.rect(px, py, pw, ph);
+      ctx.fillStyle = "rgba(255, 200, 44, 0.11)";
+      ctx.fill("evenodd");
+    }
+
+    ctx.strokeStyle = "#ffc82c";
+    ctx.lineWidth = Math.max(2, 2 * dpr);
+    ctx.shadowColor = "rgba(255, 200, 44, 0.7)";
+    ctx.shadowBlur = 16 * dpr;
+    ctx.strokeRect(x, y, w, h);
+
+    if (t < 1) {
+      ring.__wave = requestAnimationFrame(draw);
+    } else {
+      ctx.clearRect(0, 0, ring.width, ring.height);
+      ring.__wave = 0;
+    }
+  };
+
+  ring.__wave = requestAnimationFrame(draw);
+}
+
 function setStatus(text) {
   els.status.textContent = text;
 }
