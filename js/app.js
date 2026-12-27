@@ -149,82 +149,110 @@ function celebrate() {
  * Смайлики вистрибують з фото вгору, на мить завмирають у верхній точці,
  * а тоді всі падають вниз і зникають за нижнім краєм екрана.
  */
+/**
+ * Смайлики летять убік від фото: основна маса — вправо й вліво від його
+ * країв, кілька падають згори. На самому фото вони не з'являються.
+ */
 function playBurst() {
   const burst = els.burst;
   const photo = els.outputPixels.getBoundingClientRect();
   if (!burst || !photo.width || prefersReducedMotion()) return;
 
+  const viewW = window.innerWidth;
   const viewH = window.innerHeight;
-  const count = 16;
 
   burst.textContent = "";
 
-  for (let i = 0; i < count; i++) {
-    // старт — усередині фото, ближче до верхньої половини
-    const startX = photo.left + photo.width * (0.08 + Math.random() * 0.84);
-    const startY = photo.top + photo.height * (0.12 + Math.random() * 0.6);
-
-    // нагору — на різну висоту, з невеликим зносом убік
-    const rise = 90 + Math.random() * 150;
-    const drift = (Math.random() - 0.5) * 110;
-    // вниз — до нижнього краю екрана й трохи далі, щоб точно зник
-    const fall = Math.max(260, viewH + 100 - startY);
-    const sway = drift + (Math.random() - 0.5) * 180;
-    const size = 22 + Math.random() * 22;
-    const spin = (Math.random() - 0.5) * 420;
-
+  const add = (emoji, x, y, size, keyframes, timing) => {
     const item = document.createElement("span");
     item.className = "burst__item";
-    item.textContent = BURST_EMOJI[i % BURST_EMOJI.length];
-    item.style.left = `${startX}px`;
-    item.style.top = `${startY}px`;
+    item.textContent = emoji;
+    item.style.left = `${x}px`;
+    item.style.top = `${y}px`;
     item.style.fontSize = `${size}px`;
     burst.append(item);
+    const animation = item.animate(keyframes, { fill: "forwards", ...timing });
+    animation.onfinish = () => item.remove();
+  };
 
-    const animation = item.animate(
+  // ---- основна маса: вправо й вліво від фото ----
+  const sided = 13;
+
+  for (let i = 0; i < sided; i++) {
+    const toRight = i % 2 === 0;
+    // старт уже зовні фото, щоб жоден не ліг на картинку
+    const startX = toRight ? photo.right + 16 : photo.left - 16;
+    const startY = photo.top + photo.height * (0.08 + Math.random() * 0.84);
+    const room = toRight ? viewW - startX : startX;
+    const fly = Math.min(room + 80, 180 + Math.random() * 320) * (toRight ? 1 : -1);
+    const lift = (Math.random() - 0.5) * 110;
+    const size = 22 + Math.random() * 22;
+    const spin = (Math.random() - 0.5) * 300;
+
+    add(
+      BURST_EMOJI[i % BURST_EMOJI.length],
+      startX,
+      startY,
+      size,
       [
         {
-          transform: "translate(-50%, -50%) scale(0.45) rotate(0deg)",
+          transform: "translate(-50%, -50%) scale(0.5) rotate(0deg)",
           opacity: 0,
-          easing: "cubic-bezier(0.18, 0.9, 0.3, 1)",
+          easing: "cubic-bezier(0.16, 0.85, 0.3, 1)",
         },
         {
-          transform: `translate(calc(-50% + ${drift * 0.4}px), calc(-50% - ${rise * 0.6}px)) scale(1) rotate(0deg)`,
+          transform: `translate(calc(-50% + ${fly * 0.28}px), calc(-50% + ${lift * 0.4}px)) scale(1) rotate(${spin * 0.3}deg)`,
           opacity: 1,
-          offset: 0.2,
-          easing: "cubic-bezier(0.22, 0.85, 0.28, 1)",
+          offset: 0.22,
         },
         {
-          // верхня точка
-          transform: `translate(calc(-50% + ${drift}px), calc(-50% - ${rise}px)) scale(1.04) rotate(${spin * 0.15}deg)`,
+          transform: `translate(calc(-50% + ${fly * 0.78}px), calc(-50% + ${lift}px)) scale(1.04) rotate(${spin}deg)`,
           opacity: 1,
-          offset: 0.42,
-          easing: "linear",
+          offset: 0.74,
         },
         {
-          // та сама мить зависання
-          transform: `translate(calc(-50% + ${drift}px), calc(-50% - ${rise - 6}px)) scale(1.04) rotate(${spin * 0.2}deg)`,
-          opacity: 1,
-          offset: 0.52,
-          easing: "cubic-bezier(0.5, 0, 0.92, 0.55)",
-        },
-        {
-          transform: `translate(calc(-50% + ${sway * 0.5}px), calc(-50% + ${fall * 0.55}px)) scale(1.02) rotate(${spin * 0.7}deg)`,
-          opacity: 1,
-          offset: 0.78,
-        },
-        {
-          transform: `translate(calc(-50% + ${sway}px), calc(-50% + ${fall}px)) scale(0.95) rotate(${spin}deg)`,
+          transform: `translate(calc(-50% + ${fly}px), calc(-50% + ${lift * 1.1}px)) scale(0.96) rotate(${spin * 1.2}deg)`,
           opacity: 0,
         },
       ],
-      {
-        duration: 1150 + Math.random() * 350,
-        delay: Math.random() * 210,
-        fill: "forwards",
-      },
+      { duration: 760 + Math.random() * 320, delay: Math.random() * 200 },
     );
-    animation.onfinish = () => item.remove();
+  }
+
+  // ---- кілька штук падають згори, над фото ----
+  const falling = 3;
+
+  for (let i = 0; i < falling; i++) {
+    const startX = photo.left + photo.width * (0.16 + Math.random() * 0.68);
+    const startY = Math.max(12, photo.top - 18);
+    const drop = Math.min(viewH - startY - 20, 380 + Math.random() * 260);
+    const sway = (Math.random() - 0.5) * 90;
+    const size = 20 + Math.random() * 16;
+    const spin = (Math.random() - 0.5) * 260;
+
+    add(
+      BURST_EMOJI[(sided + i) % BURST_EMOJI.length],
+      startX,
+      startY,
+      size,
+      [
+        {
+          transform: "translate(-50%, -50%) scale(0.6) rotate(0deg)",
+          opacity: 0,
+          easing: "cubic-bezier(0.4, 0, 0.9, 0.6)",
+        },
+        {
+          transform: `translate(calc(-50% + ${sway * 0.3}px), calc(-50% + ${drop * 0.25}px)) scale(1) rotate(${spin * 0.3}deg)`,
+          opacity: 1,
+          offset: 0.2,
+        },
+        {
+          transform: `translate(calc(-50% + ${sway}px), calc(-50% + ${drop}px)) scale(0.95) rotate(${spin}deg)`,
+          opacity: 0,
+        },
+      ],
+      { duration: 1100 + Math.random() * 320, delay: 120 + Math.random() * 260 },
+    );
   }
 }
 
