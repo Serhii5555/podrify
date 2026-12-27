@@ -33,7 +33,8 @@
       </p>
       <p class="tagline tagline--small">
         Той самий алгоритм, що в
-        <a href="https://github.com/Spu7Nix/obamify" rel="noreferrer">Obamify</a>, тільки на Подро.
+        <a href="https://github.com/Spu7Nix/obamify" rel="noreferrer">Obamify</a>, тільки на Подро:
+        кожен піксель вхідного фото їде на своє місце в обличчі.
       </p>
     </header>
 
@@ -57,6 +58,8 @@
 
         <figure class="result" id="result" hidden>
           <canvas id="output" width="1024" height="1024" aria-label="Результат: Подро"></canvas>
+          <!-- Точний результат алгоритму без масштабування: 1 клітинка = 1 піксель. -->
+          <canvas id="outputPixels" width="128" height="128" hidden></canvas>
           <figcaption class="result__caption">
             <span id="resultMeta">—</span>
           </figcaption>
@@ -99,8 +102,8 @@
             <button type="button" class="seg" data-grid="256">256</button>
           </div>
           <p class="panel__hint" id="gridHint">
-            Груба мозаїка з великих блоків. Більше число — дрібніші блоки й точніше
-            повторення рис.
+            Кожна клітинка сітки — це один піксель результату. Більше число — більше
+            деталей обличчя, але й довше рахується.
           </p>
         </div>
 
@@ -131,8 +134,8 @@
 
     <footer class="footer">
       <p>
-        Статичний сайт для GitHub Pages · алгоритм: бієктивне зіставлення тайлів за
-        кривою Гільберта в Oklab · 100% клієнт
+        Статичний сайт для GitHub Pages · алгоритм Obamify: перестановка пікселів
+        з урахуванням близькості · 100% у браузері
       </p>
     </footer>
 

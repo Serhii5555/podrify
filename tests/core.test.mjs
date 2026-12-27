@@ -7,6 +7,7 @@ import {
   centerCropRect,
   hilbertIndex3d,
   assignTiles,
+  createSolver,
   isPermutation,
   mulberry32,
   totalCostOf,
@@ -320,6 +321,69 @@ test('detailWeights: контрастні клітинки важливіші з
     assert.ok(w >= 8 && w <= MAX_WEIGHT, `вага ${w} поза діапазоном`);
   }
   assert.ok(weights[0] > weights[n - 1], 'контрастний кут має важити більше за плаский');
+});
+
+test('createSolver: інкрементальний прогін дає той самий результат', () => {
+  const grid = 16;
+  const n = grid * grid;
+  const rand = mulberry32(101);
+  const target = new Uint8ClampedArray(n * 3);
+  const source = new Uint8ClampedArray(n * 3);
+  for (let i = 0; i < n * 3; i++) {
+    target[i] = (rand() * 256) | 0;
+    source[i] = (rand() * 256) | 0;
+  }
+  const options = { proximity: 13, seed: 4, passes: 64 };
+  const once = Array.from(assignTiles(target, source, options));
+
+  const solver = createSolver(target, source, options);
+  let slices = 0;
+  while (!solver.advance(1234)) slices += 1;
+  assert.ok(slices > 1, 'солвер мав завершитись за кілька викликів');
+  assert.deepEqual(Array.from(solver.assignment), once);
+  assert.equal(solver.progress, 1);
+  assert.ok(solver.done);
+});
+
+test('createSolver: прогрес росте, вартість не росте', () => {
+  const grid = 16;
+  const n = grid * grid;
+  const rand = mulberry32(202);
+  const target = new Uint8ClampedArray(n * 3);
+  const source = new Uint8ClampedArray(n * 3);
+  for (let i = 0; i < n * 3; i++) {
+    target[i] = (rand() * 256) | 0;
+    source[i] = (rand() * 256) | 0;
+  }
+  const solver = createSolver(target, source, { proximity: 10, passes: 64 });
+  let progress = solver.progress;
+  let cost = solver.cost;
+  while (!solver.advance(500)) {
+    assert.ok(solver.progress >= progress, 'прогрес не має відкочуватись');
+    assert.ok(solver.cost <= cost + 1e-6, 'вартість не має зростати');
+    progress = solver.progress;
+    cost = solver.cost;
+  }
+  assert.ok(solver.cost < cost + 1e-6);
+  assert.ok(isPermutation(solver.assignment), 'перестановка ламається під час уточнення');
+});
+
+test('createSolver: невелика сітка — це справжня по-піксельна перестановка', () => {
+  // 1 клітинка = 1 піксель: перестановка має збігатися за розміром із сіткою.
+  const grid = 8;
+  const n = grid * grid;
+  const rand = mulberry32(303);
+  const target = new Uint8ClampedArray(n * 3);
+  const source = new Uint8ClampedArray(n * 3);
+  for (let i = 0; i < n * 3; i++) {
+    target[i] = (rand() * 256) | 0;
+    source[i] = (rand() * 256) | 0;
+  }
+  const solver = createSolver(target, source, { proximity: 13, passes: 32 });
+  assert.equal(solver.grid, grid);
+  assert.equal(solver.assignment.length, n);
+  solver.advance();
+  assert.ok(isPermutation(solver.assignment));
 });
 
 test('assignTiles: відхиляє неузгоджені розміри', () => {

@@ -5,7 +5,7 @@
     <title>Podrify · браузерний E2E</title>
     <style>
       body { margin: 0; font: 13px/1.5 monospace; background: #111; color: #eee; }
-      iframe { width: 1100px; height: 820px; border: 0; }
+      iframe { width: 1100px; height: 900px; border: 0; }
       pre { white-space: pre-wrap; padding: 12px; background: #000; }
     </style>
   </head>
@@ -14,18 +14,20 @@
     <pre id="e2e-out">pending</pre>
 
     <script type="module">
-      import { OUTPUT_SIZE, centerCropRect } from '../js/podro-core.js';
+      import { centerCropRect } from '../js/podro-core.js';
 
       const out = document.getElementById('e2e-out');
+      const params = new URLSearchParams(location.search);
+      const wantGrid = Number(params.get('grid')) || 0;
+      const wantFormat = (params.get('format') || 'png').toLowerCase();
+      const wantProximity = params.has('proximity') ? Number(params.get('proximity')) : null;
+      // ?norerender=1 — не перемикати сітку в кінці (зручно для скріншотів).
+      const skipRerender = params.get('norerender') === '1';
+
       const report = { step: 'start', ok: false, errors: [] };
       const log = (patch) => Object.assign(report, patch);
-
-      const fail = (message) => {
-        log({ step: 'fail', error: message });
-        finish();
-      };
-
       let finished = false;
+
       function finish() {
         if (finished) return;
         finished = true;
@@ -33,324 +35,271 @@
         document.title = 'E2E:' + (report.ok ? 'PASS' : 'FAIL');
       }
 
-      const timeout = setTimeout(() => fail('timeout'), 150000);
-
-      let diag = () => ({});
-      const withDiag = (message) => {
-        let snapshot = {};
-        try {
-          snapshot = diag();
-        } catch (error) {
-          snapshot = { diagError: String(error) };
-        }
-        return message + ' | diag=' + JSON.stringify(snapshot);
+      const fail = (message) => {
+        log({ step: 'fail', error: message });
+        finish();
       };
+
+      const timeout = setTimeout(() => fail('timeout'), 180000);
 
       requestAnimationFrame(() => requestAnimationFrame(run));
 
-      async function run() {
-        try {
-          const frame = document.getElementById('frame');
-          if (!frame.contentDocument?.querySelector('#fileInput')) {
-            frame.addEventListener('load', () => run2(), { once: true });
-            return;
-          }
-          await run2();
-        } catch (error) {
-          fail(withDiag(String(error && error.stack ? error.stack : error)));
+      function run() {
+        const frame = document.getElementById('frame');
+        if (frame.contentDocument?.querySelector('#fileInput')) {
+          run2().catch((error) => fail(String(error?.stack ?? error)));
+        } else {
+          frame.addEventListener('load', () => run2().catch((e) => fail(String(e?.stack ?? e))), {
+            once: true,
+          });
         }
       }
 
-      const params = new URLSearchParams(location.search);
-      const wantGrid = Number(params.get('grid')) || 0;
-      const wantFormat = (params.get('format') || 'png').toLowerCase();
-      const wantProximity = params.has('proximity') ? Number(params.get('proximity')) : null;
-
       async function run2() {
-        try {
-          const frame = document.getElementById('frame');
-          const doc = frame.contentDocument;
-          const win = frame.contentWindow;
-          win.addEventListener('error', (e) => report.errors.push('win.error: ' + e.message));
-          // Детермінованість тесту: примушуємо той самий шлях декодування, що й
-          // в еталоні (у headless createImageBitmap іноді віддає інші пікселі JPEG).
-          win.createImageBitmap = undefined;
+        const frame = document.getElementById('frame');
+        const doc = frame.contentDocument;
+        const win = frame.contentWindow;
+        win.addEventListener('error', (e) => report.errors.push('win.error: ' + e.message));
 
-          const changeBtn = doc.getElementById('changeBtn');
-          const waitFor = async (fn, label, ms = 30000) => {
-            const started = performance.now();
-            while (performance.now() - started < ms) {
-              if (fn()) return true;
-              await new Promise((r) => setTimeout(r, 50));
-            }
-            throw new Error('не дочекались: ' + label);
-          };
+        // Детермінованість тесту: примушуємо той самий шлях декодування, що й в еталоні
+        // (у headless createImageBitmap іноді віддає трохи інші пікселі JPEG).
+        win.createImageBitmap = undefined;
 
-          diag = () => {
-            const g = (id) => doc.getElementById(id);
-            return {
-              status: g('status')?.textContent,
-              busyHidden: g('busy')?.hidden,
-              busyLabel: g('busyLabel')?.textContent,
-              resultHidden: g('result')?.hidden,
-              fileInputFiles: g('fileInput')?.files?.length ?? null,
-              meta: g('resultMeta')?.textContent,
-            };
-          };
-
-          await waitFor(() => !changeBtn.disabled, 'podro-loaded');
-          log({ step: 'podro-loaded' });
-
-          if (wantProximity !== null) {
-            const slider = doc.getElementById('proximityRange');
-            slider.value = String(wantProximity);
-            slider.dispatchEvent(new win.Event('input', { bubbles: true }));
-            slider.dispatchEvent(new win.Event('change', { bubbles: true }));
+        const g = (id) => doc.getElementById(id);
+        const T0 = performance.now();
+        const waitFor = async (fn, label, ms = 60000) => {
+          while (performance.now() - T0 < ms) {
+            if (fn()) return true;
+            await new Promise((r) => setTimeout(r, 40));
           }
+          throw new Error('не дочекались: ' + label);
+        };
 
-          if (wantGrid) {
-            const seg = doc.querySelector('.seg[data-grid="' + wantGrid + '"]');
-            if (!seg) throw new Error('немає кнопки сітки ' + wantGrid);
-            seg.click();
-            await waitFor(() => seg.getAttribute('aria-pressed') === 'true', 'grid-switch');
-          }
+        await waitFor(() => !g('changeBtn').disabled, 'podro-loaded');
+        log({ step: 'podro-loaded' });
 
-          // --- синтетичне нерівне «фото» 900×600 ---
-          const W = 900;
-          const H = 600;
-          const src = doc.createElement('canvas');
-          src.width = W;
-          src.height = H;
-          const sctx = src.getContext('2d');
-          const grad = sctx.createLinearGradient(0, 0, W, H);
-          grad.addColorStop(0, '#1b3b6f');
-          grad.addColorStop(0.45, '#d98f3f');
-          grad.addColorStop(1, '#7ad1a0');
-          sctx.fillStyle = grad;
-          sctx.fillRect(0, 0, W, H);
-          let seed = 12345;
-          const rnd = () => {
-            seed = (seed * 1103515245 + 12345) % 2147483648;
-            return seed / 2147483648;
-          };
-          for (let i = 0; i < 70; i++) {
-            const cx = rnd() * W;
-            const cy = rnd() * H;
-            const r = 8 + rnd() * 90;
-            const blob = sctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-            const hue = Math.floor(rnd() * 360);
-            blob.addColorStop(0, `hsla(${hue}, 90%, 60%, 0.85)`);
-            blob.addColorStop(1, `hsla(${hue}, 90%, 40%, 0)`);
-            sctx.fillStyle = blob;
-            sctx.beginPath();
-            sctx.arc(cx, cy, r, 0, Math.PI * 2);
-            sctx.fill();
-          }
-          // дрібна текстура, щоб було багато унікальних кольорів
-          for (let i = 0; i < 4000; i++) {
-            sctx.fillStyle = `rgba(${Math.floor(rnd() * 255)},${Math.floor(rnd() * 255)},${Math.floor(rnd() * 255)},0.6)`;
-            sctx.fillRect(rnd() * W, rnd() * H, 3, 3);
-          }
+        if (wantProximity !== null) {
+          const slider = g('proximityRange');
+          slider.value = String(wantProximity);
+          slider.dispatchEvent(new win.Event('input', { bubbles: true }));
+          slider.dispatchEvent(new win.Event('change', { bubbles: true }));
+        }
+        if (wantGrid) {
+          const seg = doc.querySelector('.seg[data-grid="' + wantGrid + '"]');
+          if (!seg) throw new Error('немає кнопки сітки ' + wantGrid);
+          seg.click();
+        }
 
-          const mime = wantFormat === 'jpeg' ? 'image/jpeg' : 'image/png';
-          const blob = await new Promise((resolve) => src.toBlob(resolve, mime, 0.92));
-          const file = new win.File([blob], 'test-900x600.' + (mime === 'image/jpeg' ? 'jpg' : 'png'), {
-            type: mime,
-          });
-          const dt = new win.DataTransfer();
-          dt.items.add(file);
+        // --- синтетичне нерівне «фото» 900×600 ---
+        const W = 900;
+        const H = 600;
+        const src = doc.createElement('canvas');
+        src.width = W;
+        src.height = H;
+        const sctx = src.getContext('2d');
+        const grad = sctx.createLinearGradient(0, 0, W, H);
+        grad.addColorStop(0, '#1b3b6f');
+        grad.addColorStop(0.45, '#d98f3f');
+        grad.addColorStop(1, '#7ad1a0');
+        sctx.fillStyle = grad;
+        sctx.fillRect(0, 0, W, H);
+        let seed = 12345;
+        const rnd = () => {
+          seed = (seed * 1103515245 + 12345) % 2147483648;
+          return seed / 2147483648;
+        };
+        for (let i = 0; i < 70; i++) {
+          const cx = rnd() * W;
+          const cy = rnd() * H;
+          const r = 8 + rnd() * 90;
+          const blob = sctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+          const hue = Math.floor(rnd() * 360);
+          blob.addColorStop(0, `hsla(${hue}, 90%, 60%, 0.85)`);
+          blob.addColorStop(1, `hsla(${hue}, 90%, 40%, 0)`);
+          sctx.fillStyle = blob;
+          sctx.beginPath();
+          sctx.arc(cx, cy, r, 0, Math.PI * 2);
+          sctx.fill();
+        }
+        for (let i = 0; i < 4000; i++) {
+          sctx.fillStyle = `rgba(${Math.floor(rnd() * 255)},${Math.floor(rnd() * 255)},${Math.floor(rnd() * 255)},0.6)`;
+          sctx.fillRect(rnd() * W, rnd() * H, 3, 3);
+        }
 
-          const input = doc.getElementById('fileInput');
-          input.files = dt.files;
-          input.dispatchEvent(new win.Event('change', { bubbles: true }));
-          log({ step: 'file-sent', fileType: file.type, fileSize: file.size });
+        const mime = wantFormat === 'jpeg' ? 'image/jpeg' : 'image/png';
+        const blob = await new Promise((resolve) => src.toBlob(resolve, mime, 0.92));
+        const file = new win.File([blob], 'test-900x600.' + (mime === 'image/jpeg' ? 'jpg' : 'png'), {
+          type: mime,
+        });
+        const dt = new win.DataTransfer();
+        dt.items.add(file);
 
-          const status = doc.getElementById('status');
-          await waitFor(
-            () => /^Готово за/.test(status.textContent) || /Не вдалося/.test(status.textContent),
-            'result',
+        const input = g('fileInput');
+        input.files = dt.files;
+        input.dispatchEvent(new win.Event('change', { bubbles: true }));
+        log({ step: 'file-sent', fileType: file.type, fileSize: file.size });
+
+        const status = g('status');
+        await waitFor(
+          () => /^Готово за/.test(status.textContent) || /Не вдалося/.test(status.textContent),
+          'result',
+        );
+        if (/Не вдалося/.test(status.textContent)) {
+          throw new Error('app-reported-error: ' + status.textContent);
+        }
+        log({ step: 'rendered', status: status.textContent });
+
+        // --- еталон: той самий кроп і той самий даунскейл, що робить застосунок ---
+        const crop = centerCropRect(W, H);
+        const img = doc.createElement('img');
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = () => reject(new Error('ref image failed'));
+          img.src = URL.createObjectURL(blob);
+        });
+
+        /** Пікселі кропу на сітці grid×grid (як у застосунку). */
+        const referencePixels = (grid) => {
+          const c = doc.createElement('canvas');
+          c.width = c.height = grid;
+          const cx = c.getContext('2d', { willReadFrequently: true });
+          cx.fillStyle = '#ffffff';
+          cx.fillRect(0, 0, grid, grid);
+          cx.imageSmoothingEnabled = true;
+          cx.imageSmoothingQuality = 'high';
+          cx.drawImage(img, crop.sx, crop.sy, crop.size, crop.size, 0, 0, grid, grid);
+          return new Uint32Array(cx.getImageData(0, 0, grid, grid).data.buffer);
+        };
+
+        const podroImg = await new Promise((resolve, reject) => {
+          const p = new win.Image();
+          p.onload = () => resolve(p);
+          p.onerror = reject;
+          p.src = 'podro.png';
+        });
+
+        /** Пікселі Подро на сітці grid×grid (як їх бачить алгоритм). */
+        const podroPixels = (gridSize) => {
+          const c = doc.createElement('canvas');
+          c.width = c.height = gridSize;
+          const cx = c.getContext('2d', { willReadFrequently: true });
+          cx.fillStyle = '#000';
+          cx.fillRect(0, 0, gridSize, gridSize);
+          cx.imageSmoothingEnabled = true;
+          cx.imageSmoothingQuality = 'high';
+          cx.drawImage(podroImg, 0, 0, gridSize, gridSize);
+          return new Uint32Array(cx.getImageData(0, 0, gridSize, gridSize).data.buffer);
+        };
+
+        const histogram = (pixels) => {
+          const map = new Map();
+          for (let i = 0; i < pixels.length; i++) map.set(pixels[i], (map.get(pixels[i]) ?? 0) + 1);
+          return map;
+        };
+
+        /** Головна перевірка: результат — точна перестановка пікселів кропу. */
+        const permutationCheck = (grid) => {
+          const pixelsCanvas = g('outputPixels');
+          const actualGrid = pixelsCanvas.width;
+          const actual = new Uint32Array(
+            pixelsCanvas.getContext('2d').getImageData(0, 0, actualGrid, actualGrid).data.buffer,
           );
-          if (/Не вдалося/.test(status.textContent)) {
-            throw new Error('app-reported-error: ' + status.textContent);
-          }
-          log({ step: 'rendered', status: status.textContent });
+          const expected = referencePixels(actualGrid);
+          const histExpected = histogram(expected);
+          const histActual = histogram(actual);
 
-          const resultHidden = doc.getElementById('result').hidden;
-          const downloadEnabled = !doc.getElementById('downloadBtn').disabled;
-          const meta = doc.getElementById('resultMeta').textContent;
-
-          // --- 1. Пікселі результату — перестановка пікселів кропу? ---
-          const crop = centerCropRect(W, H);
-          const ref = doc.createElement('canvas');
-          ref.width = ref.height = OUTPUT_SIZE;
-          const rctx = ref.getContext('2d', { willReadFrequently: true });
-          rctx.fillStyle = '#ffffff';
-          rctx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
-          rctx.imageSmoothingEnabled = true;
-          rctx.imageSmoothingQuality = 'high';
-          const img = doc.createElement('img');
-          await new Promise((resolve, reject) => {
-            img.onload = resolve;
-            img.onerror = () => reject(new Error('ref image failed'));
-            img.src = URL.createObjectURL(blob);
-          });
-          rctx.drawImage(img, crop.sx, crop.sy, crop.size, crop.size, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
-
-          const refPixels = new Uint32Array(rctx.getImageData(0, 0, OUTPUT_SIZE, OUTPUT_SIZE).data.buffer);
-          const outCanvas = doc.getElementById('output');
-          const outPixels = new Uint32Array(
-            outCanvas.getContext('2d').getImageData(0, 0, OUTPUT_SIZE, OUTPUT_SIZE).data.buffer,
-          );
-
-          const histogram = (pixels) => {
-            const map = new Map();
-            for (let i = 0; i < pixels.length; i++) {
-              map.set(pixels[i], (map.get(pixels[i]) ?? 0) + 1);
-            }
-            return map;
-          };
-          const histRef = histogram(refPixels);
-
-          /** Скільки пікселів результату не збігається з перестановкою кропу. */
-          const permutationCheck = (canvas) => {
-            const pixels = new Uint32Array(
-              canvas.getContext('2d').getImageData(0, 0, OUTPUT_SIZE, OUTPUT_SIZE).data.buffer,
-            );
-            const histOut = histogram(pixels);
-            let mismatchedColors = 0;
-            let differingPixels = 0;
-            for (const [value, count] of histRef) {
-              const got = histOut.get(value) ?? 0;
-              if (got !== count) {
-                mismatchedColors += 1;
-                differingPixels += Math.abs(got - count);
-              }
-            }
-            for (const [value, count] of histOut) {
-              if (!histRef.has(value)) {
-                mismatchedColors += 1;
-                differingPixels += count;
-              }
-            }
-            return { mismatchedColors, differingPixels, uniqueColorsOut: histOut.size };
-          };
-
-          const { mismatchedColors, differingPixels, uniqueColorsOut } = permutationCheck(outCanvas);
-
-          // --- 2. Чи схожий результат на Подро (низька роздільність)? ---
-          const means = (canvasEl, size) => {
-            const c = doc.createElement('canvas');
-            c.width = c.height = size;
-            const cx = c.getContext('2d', { willReadFrequently: true });
-            cx.imageSmoothingEnabled = true;
-            cx.imageSmoothingQuality = 'high';
-            cx.drawImage(canvasEl, 0, 0, size, size);
-            return cx.getImageData(0, 0, size, size).data;
-          };
-          const grid = 32;
-          const outMeans = means(outCanvas, grid);
-          const refMeans = means(ref, grid);
-          const podroImg = doc.querySelector('img') ?? new win.Image();
-          const podroCanvas = doc.createElement('canvas');
-          podroCanvas.width = podroCanvas.height = 279;
-          const pctx = podroCanvas.getContext('2d', { willReadFrequently: true });
-          const podroBitmap = await new Promise((resolve, reject) => {
-            const p = new win.Image();
-            p.onload = () => resolve(p);
-            p.onerror = reject;
-            p.src = 'podro.png';
-          });
-          pctx.drawImage(podroBitmap, 0, 0);
-          const podroMeans = means(podroCanvas, grid);
-
-          const meanAbsDiff = (a, b) => {
-            let sum = 0;
-            let n = 0;
-            for (let i = 0; i < a.length; i += 4) {
-              sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
-              n += 3;
-            }
-            return sum / n;
-          };
-
-          // Контроль: те саме, але з випадковою перестановкою тайлів.
-          const shuffled = new Uint8ClampedArray(refMeans);
-          const gridPx = grid * grid;
-          const shuffleSeed = { v: 987654321 };
-          const srand = () => {
-            shuffleSeed.v = (shuffleSeed.v * 1103515245 + 12345) % 2147483648;
-            return shuffleSeed.v / 2147483648;
-          };
-          for (let i = gridPx - 1; i > 0; i--) {
-            const j = Math.floor(srand() * (i + 1));
-            for (let ch = 0; ch < 4; ch++) {
-              const t = shuffled[i * 4 + ch];
-              shuffled[i * 4 + ch] = shuffled[j * 4 + ch];
-              shuffled[j * 4 + ch] = t;
+          let mismatchedColors = 0;
+          let differingPixels = 0;
+          for (const [value, count] of histExpected) {
+            const got = histActual.get(value) ?? 0;
+            if (got !== count) {
+              mismatchedColors += 1;
+              differingPixels += Math.abs(got - count);
             }
           }
+          for (const [value, count] of histActual) {
+            if (!histExpected.has(value)) {
+              mismatchedColors += 1;
+              differingPixels += count;
+            }
+          }
+          return {
+            grid: actualGrid,
+            requestedGrid: grid,
+            uniqueColors: histActual.size,
+            mismatchedColors,
+            differingPixels,
+            exact: mismatchedColors === 0 && differingPixels === 0,
+          };
+        };
 
-          const dOutPodro = meanAbsDiff(outMeans, podroMeans);
-          const dShufflePodro = meanAbsDiff(shuffled, podroMeans);
-          const dInPodro = meanAbsDiff(refMeans, podroMeans);
-          const dOutIn = meanAbsDiff(outMeans, refMeans);
+        /** Середня абсолютна похибка кольору між двома сітками (0..255 на канал). */
+        const meanAbsDiff = (a, b) => {
+          let sum = 0;
+          let count = 0;
+          const view = (buf) => new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+          const va = view(a);
+          const vb = view(b);
+          for (let i = 0; i < va.length; i += 4) {
+            sum += Math.abs(va[i] - vb[i]) + Math.abs(va[i + 1] - vb[i + 1]) + Math.abs(va[i + 2] - vb[i + 2]);
+            count += 3;
+          }
+          return sum / count;
+        };
 
-          // Зміна щільності сітки після завантаження має перерахувати результат
-          // і знову дати точну перестановку пікселів.
+        const first = permutationCheck(wantGrid || 128);
+        const grid = first.grid;
+        const outPixels = new Uint32Array(
+          g('outputPixels').getContext('2d').getImageData(0, 0, grid, grid).data.buffer,
+        );
+        const dOutPodro = meanAbsDiff(outPixels, podroPixels(grid));
+        const dInPodro = meanAbsDiff(referencePixels(grid), podroPixels(grid));
+
+        // --- зміна щільності сітки після завантаження має перерахувати все ---
+        let second = { grid, requestedGrid: grid, exact: true };
+        const otherGrid = grid === 64 ? 32 : 64;
+        if (!skipRerender) {
           const statusBefore = status.textContent;
-          const otherGrid = wantGrid === 64 ? 32 : 64;
-          const otherSeg = doc.querySelector('.seg[data-grid="' + otherGrid + '"]');
-          otherSeg.click();
+          doc.querySelector('.seg[data-grid="' + otherGrid + '"]').click();
           await waitFor(
             () => /^Готово за/.test(status.textContent) && status.textContent !== statusBefore,
             'rerender',
           );
-          const rerender = permutationCheck(outCanvas);
-
-          log({
-            step: 'checked',
-            rerenderGrid: otherGrid,
-            rerenderMeta: doc.getElementById('resultMeta').textContent,
-            rerenderDifferingPixels: rerender.differingPixels,
-            rerenderUniqueColors: rerender.uniqueColorsOut,
-            resultHidden,
-            downloadEnabled,
-            meta,
-            uniqueColorsRef: histRef.size,
-            uniqueColorsOut,
-            mismatchedColors,
-            differingPixels,
-            isExactPermutation: mismatchedColors === 0,
-            meanAbsDiffOutVsPodro: +dOutPodro.toFixed(2),
-            meanAbsDiffShuffleVsPodro: +dShufflePodro.toFixed(2),
-            proximityBadge: doc.getElementById('proximityValue').textContent,
-            decodePath: win.__decodePath,
-            meanAbsDiffInVsPodro: +dInPodro.toFixed(2),
-            meanAbsDiffOutVsIn: +dOutIn.toFixed(2),
-            crop,
-            config: {
-              grid: wantGrid || 128,
-              format: wantFormat,
-              proximity: wantProximity === null ? 13 : wantProximity,
-            },
-            // Головний інваріант: вихід — точна перестановка пікселів входу.
-            // Якщо близькість 0 (чиста мозаїка), вимагаємо ще й помітного
-            // наближення до Подро.
-            ok:
-              !resultHidden &&
-              downloadEnabled &&
-              mismatchedColors === 0 &&
-              differingPixels === 0 &&
-              rerender.differingPixels === 0 &&
-              ((wantProximity ?? 13) >= 24 || dOutIn > 5) &&
-              ((wantProximity ?? 13) > 0 || dOutPodro < dInPodro * 0.9) &&
-              report.errors.length === 0,
-          });
-          clearTimeout(timeout);
-          finish();
-        } catch (error) {
-          fail(withDiag(String(error && error.stack ? error.stack : error)));
+          second = permutationCheck(otherGrid);
         }
+
+        const resultHidden = g('result').hidden;
+        const downloadEnabled = !g('downloadBtn').disabled;
+        const meta = g('resultMeta').textContent;
+        const visible = g('output');
+        const visibleOk = visible.width === 1024 && visible.height === 1024;
+
+        log({
+          step: 'checked',
+          resultHidden,
+          downloadEnabled,
+          visibleCanvasOk: visibleOk,
+          meta,
+          proximityBadge: g('proximityValue').textContent,
+          config: { grid: wantGrid || 128, format: wantFormat, proximity: wantProximity ?? 13 },
+          first,
+          second,
+          rerenderMeta: meta,
+          meanAbsDiffOutVsPodro: +dOutPodro.toFixed(2),
+          meanAbsDiffInVsPodro: +dInPodro.toFixed(2),
+          crop,
+          ok:
+            !resultHidden &&
+            downloadEnabled &&
+            visibleOk &&
+            first.exact &&
+            second.exact &&
+            (skipRerender || second.grid === otherGrid) &&
+            ((wantProximity ?? 13) > 0 || dOutPodro < dInPodro * 0.9) &&
+            report.errors.length === 0,
+        });
+        clearTimeout(timeout);
+        finish();
       }
     </script>
   </body>

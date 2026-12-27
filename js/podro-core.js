@@ -174,10 +174,16 @@ function colorStart(targetRgb, sourceRgb, n) {
 }
 
 /**
- * Шукає перестановку «клітинка Подро → тайл вхідного фото».
+ * Створює солвер, який шукає перестановку «клітинка Подро → піксель вхідного фото».
+ *
+ * Одиниця перестановки — один піксель робочої сітки (як у Obamify: результат
+ * за розміром дорівнює сітці, напр. 128×128), а не блок пікселів.
+ *
+ * Солвер інкрементальний: `advance()` доробляє частину обмінів і повертає
+ * керування, тому UI може малювати проміжний результат (як live-превʼю).
  *
  * @param {Uint8Array|Uint8ClampedArray} targetRgb середні кольори клітинок Подро (3*n)
- * @param {Uint8Array|Uint8ClampedArray} sourceRgb середні кольори тайлів вхідного фото (3*n)
+ * @param {Uint8Array|Uint8ClampedArray} sourceRgb кольори пікселів вхідного фото (3*n)
  * @param {{
  *   proximity?: number,
  *   weights?: Uint8Array|null,
@@ -185,18 +191,17 @@ function colorStart(targetRgb, sourceRgb, n) {
  *   iterations?: number,
  *   passes?: number,
  * }} [options]
- * @returns {Uint32Array} assignment[cell] = індекс тайла вхідного фото
  */
-export function assignTiles(targetRgb, sourceRgb, options = {}) {
+export function createSolver(targetRgb, sourceRgb, options = {}) {
   const n = Math.floor(targetRgb.length / 3);
   if (n === 0) throw new Error('Порожні вхідні дані');
   if (sourceRgb.length !== targetRgb.length) {
-    throw new Error('Кількість тайлів у картинках має збігатися');
+    throw new Error('Кількість пікселів у картинках має збігатися');
   }
 
   const grid = Math.round(Math.sqrt(n));
   if (grid * grid !== n) {
-    throw new Error('Кількість тайлів має бути квадратом цілого числа');
+    throw new Error('Кількість пікселів має бути квадратом цілого числа');
   }
 
   const proximity = Math.max(0, Math.min(255, Math.round(options.proximity ?? DEFAULT_PROXIMITY)));
@@ -210,9 +215,7 @@ export function assignTiles(targetRgb, sourceRgb, options = {}) {
   const source = splitChannels(sourceRgb, n);
   const rand = mulberry32(seed);
 
-  const weightAt = (cell) => (weights ? weights[cell] : MAX_WEIGHT);
-
-  /** Цільова функція для конкретної пари «клітинка ← тайл». */
+  /** Цільова функція для конкретної пари «клітинка ← піксель». */
   const cost = (cell, tile) => {
     const dr = target.r[cell] - source.r[tile];
     const dg = target.g[cell] - source.g[tile];
@@ -225,66 +228,128 @@ export function assignTiles(targetRgb, sourceRgb, options = {}) {
       const dy = ((cell / grid) | 0) - ((tile / grid) | 0);
       spatial = (dx * dx + dy * dy) * proximity;
     }
-    return weightAt(cell) * color + spatial * spatial;
+    return (weights ? weights[cell] : MAX_WEIGHT) * color + spatial * spatial;
   };
 
-  const totalCost = (assignment) => {
+  const costOf = (assignment) => {
     let total = 0;
     for (let i = 0; i < n; i++) total += cost(i, assignment[i]);
     return total;
   };
 
-  // Стартова перестановка: беремо ту з двох, що дешевша за повною цільовою
-  // функцією — «кожен тайл на своєму місці» чи «максимально схожий колір».
+  // Стартова перестановка: дешевша з двох — «кожен піксель на своєму місці»
+  // чи «максимально схожий колір».
   const identity = new Uint32Array(n);
   for (let i = 0; i < n; i++) identity[i] = i;
-
   const ranked = colorStart(targetRgb, sourceRgb, n);
   const assignment =
-    totalCost(identity) <= totalCost(ranked) ? Uint32Array.from(identity) : ranked;
-
-  // Скільки всього обмінів пробуємо: росте з кількістю тайлів.
-  const iterations = Math.round(options.iterations ?? n * (options.passes ?? 64));
-  const stages = Math.max(1, Math.min(12, Math.round(Math.log2(grid))));
-  const stageIterations = Math.max(1, Math.round(iterations / stages));
+    costOf(identity) <= costOf(ranked) ? Uint32Array.from(identity) : ranked;
 
   const errors = new Float64Array(n);
   for (let i = 0; i < n; i++) errors[i] = cost(i, assignment[i]);
 
-  // Радіус стрибка зменшується від півсітки до сусідніх клітинок: спочатку
-  // алгоритм «ліпить» великі області, потім доводить дрібні деталі.
-  let radius = Math.max(2, Math.floor(grid / 2));
-  for (let stage = 0; stage < stages; stage++) {
-    for (let k = 0; k < stageIterations; k++) {
-      const a = (rand() * n) | 0;
-      const ax = a % grid;
-      const ay = (a / grid) | 0;
-
-      let bx = ax + ((rand() * 2 - 1) * radius) | 0;
-      let by = ay + ((rand() * 2 - 1) * radius) | 0;
-      if (bx < 0) bx = 0;
-      else if (bx >= grid) bx = grid - 1;
-      if (by < 0) by = 0;
-      else if (by >= grid) by = grid - 1;
-
-      const b = by * grid + bx;
-      if (a === b) continue;
-
-      const sa = assignment[a];
-      const sb = assignment[b];
-      const aOnB = cost(b, sa);
-      const bOnA = cost(a, sb);
-      if (aOnB + bOnA < errors[a] + errors[b]) {
-        assignment[a] = sb;
-        assignment[b] = sa;
-        errors[a] = bOnA;
-        errors[b] = aOnB;
-      }
-    }
+  // Бюджет обмінів і розклад радіуса: спочатку великі переміщення, потім
+  // дрібне доведення (як max_dist у Obamify, що повзе від розміру сітки до 2).
+  const totalAttempts = Math.max(
+    1,
+    Math.round(options.iterations ?? n * (options.passes ?? 512)),
+  );
+  const stageCount = Math.max(1, Math.min(12, Math.round(Math.log2(grid))));
+  const perStage = Math.max(1, Math.round(totalAttempts / stageCount));
+  const radii = [];
+  let radius = grid;
+  for (let i = 0; i < stageCount; i++) {
+    radii.push(radius);
     radius = Math.max(2, Math.floor(radius * 0.62));
   }
 
-  return assignment;
+  let stageIndex = 0;
+  let stageUsed = 0;
+  let attemptsDone = 0;
+
+  const trySwap = () => {
+    const r = radii[stageIndex];
+    const a = (rand() * n) | 0;
+    const ax = a % grid;
+    const ay = (a / grid) | 0;
+
+    let bx = ax + ((rand() * 2 - 1) * r) | 0;
+    let by = ay + ((rand() * 2 - 1) * r) | 0;
+    if (bx < 0) bx = 0;
+    else if (bx >= grid) bx = grid - 1;
+    if (by < 0) by = 0;
+    else if (by >= grid) by = grid - 1;
+
+    const b = by * grid + bx;
+    if (a === b) return;
+
+    const sa = assignment[a];
+    const sb = assignment[b];
+    const aOnB = cost(b, sa);
+    const bOnA = cost(a, sb);
+    if (aOnB + bOnA < errors[a] + errors[b]) {
+      assignment[a] = sb;
+      assignment[b] = sa;
+      errors[a] = bOnA;
+      errors[b] = aOnB;
+    }
+  };
+
+  return {
+    grid,
+    assignment,
+
+    /** Частка виконаного бюджету обмінів, 0..1. */
+    get progress() {
+      return Math.min(1, attemptsDone / totalAttempts);
+    },
+
+    get done() {
+      return stageIndex >= stageCount;
+    },
+
+    /** Поточна сумарна вартість (для тестів і діагностики). */
+    get cost() {
+      let total = 0;
+      for (let i = 0; i < n; i++) total += errors[i];
+      return total;
+    },
+
+    /**
+     * Робить до `attempts` спроб обміну.
+     * @param {number} [attempts]
+     * @returns {boolean} чи солвер завершив роботу
+     */
+    advance(attempts = Infinity) {
+      let left = attempts;
+      while (left > 0 && stageIndex < stageCount) {
+        const budget = Math.min(left, perStage - stageUsed);
+        for (let k = 0; k < budget; k++) {
+          trySwap();
+          attemptsDone += 1;
+        }
+        left -= budget;
+        stageUsed += budget;
+        if (stageUsed >= perStage) {
+          stageIndex += 1;
+          stageUsed = 0;
+        }
+      }
+      return stageIndex >= stageCount;
+    },
+  };
+}
+
+/**
+ * Шукає перестановку «клітинка Подро → піксель вхідного фото» до кінця бюджету.
+ * Тонка обгортка над {@link createSolver} для тестів і простого використання.
+ *
+ * @returns {Uint32Array} assignment[cell] = індекс пікселя вхідного фото
+ */
+export function assignTiles(targetRgb, sourceRgb, options = {}) {
+  const solver = createSolver(targetRgb, sourceRgb, options);
+  solver.advance();
+  return solver.assignment;
 }
 
 /** Сумарна вартість перестановки за тією ж цільовою функцією (для тестів/діагностики). */
