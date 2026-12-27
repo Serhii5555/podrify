@@ -159,7 +159,6 @@ function playBurst() {
   if (!burst || !photo.width || prefersReducedMotion()) return;
 
   const viewW = window.innerWidth;
-  const viewH = window.innerHeight;
 
   burst.textContent = "";
 
@@ -216,42 +215,6 @@ function playBurst() {
         },
       ],
       { duration: 760 + Math.random() * 320, delay: Math.random() * 200 },
-    );
-  }
-
-  // ---- кілька штук падають згори, над фото ----
-  const falling = 3;
-
-  for (let i = 0; i < falling; i++) {
-    const startX = photo.left + photo.width * (0.16 + Math.random() * 0.68);
-    const startY = Math.max(12, photo.top - 18);
-    const drop = Math.min(viewH - startY - 20, 380 + Math.random() * 260);
-    const sway = (Math.random() - 0.5) * 90;
-    const size = 20 + Math.random() * 16;
-    const spin = (Math.random() - 0.5) * 260;
-
-    add(
-      BURST_EMOJI[(sided + i) % BURST_EMOJI.length],
-      startX,
-      startY,
-      size,
-      [
-        {
-          transform: "translate(-50%, -50%) scale(0.6) rotate(0deg)",
-          opacity: 0,
-          easing: "cubic-bezier(0.4, 0, 0.9, 0.6)",
-        },
-        {
-          transform: `translate(calc(-50% + ${sway * 0.3}px), calc(-50% + ${drop * 0.25}px)) scale(1) rotate(${spin * 0.3}deg)`,
-          opacity: 1,
-          offset: 0.2,
-        },
-        {
-          transform: `translate(calc(-50% + ${sway}px), calc(-50% + ${drop}px)) scale(0.95) rotate(${spin}deg)`,
-          opacity: 0,
-        },
-      ],
-      { duration: 1100 + Math.random() * 320, delay: 120 + Math.random() * 260 },
     );
   }
 }
