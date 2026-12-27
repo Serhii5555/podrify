@@ -295,7 +295,7 @@
         const first = await send(makePhoto(0));
         log({ step: 'first-sent', fileType: first.file.type, fileSize: first.file.size });
         await waitFor(
-          () => /^Готово за/.test(status.textContent) || /Не вдалося/.test(status.textContent),
+          () => (!g('downloadBtn').disabled && !g('result').hidden) || /Не вдалося/.test(status.textContent),
           'first-result',
         );
         if (/Не вдалося/.test(status.textContent)) {
@@ -304,7 +304,6 @@
 
         const firstCheck = permutationCheck(first.img);
         const nearest = nearestCheck();
-        const meta = g('resultMeta').textContent;
         const outPixels = new Uint32Array(
           g('outputPixels')
             .getContext('2d')
@@ -317,7 +316,6 @@
 
         const firstRun = {
           status: status.textContent,
-          meta,
           resultHidden: g('result').hidden,
           downloadEnabled: !g('downloadBtn').disabled,
           check: firstCheck,
@@ -330,10 +328,12 @@
 
         // ---------- друге фото: має перерахуватись усе ----------
         const second = await send(makePhoto(1));
-        await waitFor(() => permutationCheck(second.img).exact, 'second-result');
+        await waitFor(
+          () => permutationCheck(second.img).exact && !g('downloadBtn').disabled,
+          'second-result',
+        );
         const secondCheck = permutationCheck(second.img);
-        const secondMeta = g('resultMeta').textContent;
-        log({ step: 'second-checked', secondRun: { check: secondCheck, meta: secondMeta } });
+        log({ step: 'second-checked', secondRun: { check: secondCheck } });
 
         log({
           step: 'checked',
@@ -341,7 +341,6 @@
           first: firstCheck,
           second: secondCheck,
           nearest,
-          meta,
           config: { grid: GRID, format: wantFormat },
           ok:
             !settingsUi.gridPicker &&
@@ -351,7 +350,6 @@
             !settingsUi.anySelect &&
             !firstRun.resultHidden &&
             firstRun.downloadEnabled &&
-            /^Готово за/.test(firstRun.status) &&
             firstCheck.grid === GRID &&
             firstCheck.exact &&
             nearest.mismatchedPixels === 0 &&

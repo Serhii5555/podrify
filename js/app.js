@@ -39,18 +39,15 @@ const els = {
   result: document.getElementById("result"),
   output: document.getElementById("output"),
   outputPixels: document.getElementById("outputPixels"),
-  resultMeta: document.getElementById("resultMeta"),
   busy: document.getElementById("busy"),
   busyLabel: document.getElementById("busyLabel"),
   status: document.getElementById("status"),
   downloadBtn: document.getElementById("downloadBtn"),
   changeBtn: document.getElementById("changeBtn"),
-  thumb: document.getElementById("originalThumb"),
 };
 
 const outCtx = els.output.getContext("2d");
 const lowCtx = els.outputPixels.getContext("2d", { willReadFrequently: true });
-const thumbCtx = els.thumb.getContext("2d");
 
 /**
  * У скільки разів збільшувати сітку в канвасі: ціле число, щоб кожен піксель
@@ -80,7 +77,6 @@ const podroWeightsCache = new Map();
 /* ------------------------------------------------------------------ */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const formatNumber = (value) => value.toLocaleString("uk-UA");
 
 /**
  * Різкий старт і довге затухання — як і сам солвер: спершу великі перестановки,
@@ -278,25 +274,6 @@ function sourcePixels(source, crop, grid) {
   };
 }
 
-/** Малює оригінал (кроп 1:1) у маленький канвас у панелі. */
-function paintThumbnail(source, crop) {
-  thumbCtx.imageSmoothingEnabled = true;
-  thumbCtx.imageSmoothingQuality = "high";
-  thumbCtx.clearRect(0, 0, els.thumb.width, els.thumb.height);
-  thumbCtx.drawImage(
-    source,
-    crop.sx,
-    crop.sy,
-    crop.size,
-    crop.size,
-    0,
-    0,
-    els.thumb.width,
-    els.thumb.height,
-  );
-  els.thumb.hidden = false;
-}
-
 /* ------------------------------------------------------------------ */
 /* Малювання результату                                               */
 /* ------------------------------------------------------------------ */
@@ -359,7 +336,6 @@ async function podrify(file) {
   try {
     const crop = centerCropRect(width, height);
     const pixels = sourcePixels(source, crop, grid);
-    paintThumbnail(source, crop);
 
     const solver = createSolver(podroPixels(grid), pixels.rgb, {
       proximity: PROXIMITY,
@@ -383,7 +359,6 @@ async function podrify(file) {
       paint,
       identity,
       grid,
-      cropped: crop.size !== width || crop.size !== height,
     };
   } finally {
     release();
@@ -468,19 +443,12 @@ async function handleFile(file) {
 
   state.file = file;
   const runId = (state.runId += 1);
-  const started = performance.now();
 
   setBusy(true, "Готую зображення…");
   await sleep(0);
 
   try {
-    const {
-      solver,
-      paint,
-      identity,
-      grid,
-      cropped: wasCropped,
-    } = await podrify(file);
+    const { solver, paint, identity, grid } = await podrify(file);
     if (runId !== state.runId) return;
 
     state.hasResult = true;
@@ -489,10 +457,6 @@ async function handleFile(file) {
     els.dropzone.hidden = true;
     document.body.classList.add("has-result");
     paint(solver.assignment);
-
-    const tiles = grid * grid;
-    const cropped = wasCropped ? " · обрізано до 1:1 по центру" : "";
-    els.resultMeta.textContent = `${formatNumber(tiles)} пікселів (${grid}×${grid})${cropped}`;
 
     setBusy(false);
     els.result.focus({ preventScroll: true });
@@ -506,11 +470,7 @@ async function handleFile(file) {
 
     state.refining = false;
     els.downloadBtn.disabled = false;
-
-    const seconds = ((performance.now() - started) / 1000).toFixed(2);
-    setStatus(
-      `Готово за ${seconds} с · сітка ${grid}×${grid} · ${formatNumber(tiles)} пікселів.`,
-    );
+    setStatus("");
   } catch (error) {
     if (runId !== state.runId) return;
     console.error(error);
@@ -607,7 +567,6 @@ window.addEventListener("paste", (event) => {
 /* ------------------------------------------------------------------ */
 
 async function start() {
-  els.thumb.hidden = true;
 
   try {
     state.podro = await withTimeout(
