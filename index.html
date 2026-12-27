@@ -9,6 +9,7 @@
       content="Podrify переставляє пікселі будь-якого зображення так, що виходить Подро. Усе рахується у браузері, без сервера."
     />
     <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#08080c" />
     <meta property="og:title" content="Podrify" />
     <meta
       property="og:description"
@@ -32,16 +33,14 @@
         Ті самі пікселі — інший порядок.
       </p>
       <p class="tagline tagline--small">
-        Той самий алгоритм, що в
-        <a href="https://github.com/Spu7Nix/obamify" rel="noreferrer">Obamify</a>, тільки на Подро:
-        кожен піксель вхідного фото їде на своє місце в обличчі.
+        Алгоритм з <a href="https://github.com/Spu7Nix/obamify" rel="noreferrer">Obamify</a> —
+        тільки замість Обами Подро.
       </p>
     </header>
 
     <main class="layout">
       <section class="stage" aria-label="Робоча область">
-        <label class="dropzone" id="dropzone" for="fileInput" tabindex="0">
-          <input id="fileInput" class="visually-hidden" type="file" accept="image/*" />
+        <button type="button" class="dropzone" id="dropzone">
           <span class="dropzone__icon" aria-hidden="true">
             <svg viewBox="0 0 48 48" width="48" height="48" fill="none">
               <rect x="4.5" y="4.5" width="39" height="39" rx="10" stroke="currentColor" stroke-width="2.2" stroke-dasharray="5 5" />
@@ -54,12 +53,20 @@
             JPG · PNG · WebP · GIF · будь-який розмір<br />
             нерівні краї обріжемо до 1:1 по центру
           </span>
-        </label>
+        </button>
+        <input id="fileInput" type="file" accept="image/*" hidden />
 
-        <figure class="result" id="result" hidden>
-          <canvas id="output" width="1024" height="1024" aria-label="Результат: Подро"></canvas>
-          <!-- Точний результат алгоритму без масштабування: 1 клітинка = 1 піксель. -->
-          <canvas id="outputPixels" width="128" height="128" hidden></canvas>
+        <figure class="result" id="result" tabindex="-1" hidden>
+          <!-- Показуємо сиру сітку 128×128 і даємо браузеру збільшити її: одна
+               передискретизація замість двох. #output — точний цілий апскейл,
+               з нього ж береться PNG для завантаження. -->
+          <canvas
+            id="outputPixels"
+            width="128"
+            height="128"
+            aria-label="Результат: Подро"
+          ></canvas>
+          <canvas id="output" width="1024" height="1024" hidden></canvas>
           <figcaption class="result__caption">
             <span id="resultMeta">—</span>
           </figcaption>
@@ -72,11 +79,10 @@
       </section>
 
       <aside class="panel" aria-label="Панель результату">
-        <div class="panel__block">
-          <h2 class="panel__title">Оригінал (кроп 1:1)</h2>
+        <div class="panel__block panel__block--thumb">
+          <h2 class="panel__title">Оригінал після кропу 1:1</h2>
           <div class="thumb">
             <canvas id="originalThumb" width="264" height="264" aria-label="Оригінал після кропу"></canvas>
-            <span class="thumb__empty" id="thumbEmpty">тут зʼявиться твоя картинка</span>
           </div>
         </div>
 
@@ -97,12 +103,6 @@
       </aside>
     </main>
 
-    <footer class="footer">
-      <p>
-        Статичний сайт для GitHub Pages · алгоритм Obamify: перестановка пікселів
-        з урахуванням близькості · 100% у браузері
-      </p>
-    </footer>
 
     <noscript>
       <p class="noscript">Podrify потребує JavaScript: уся обробка відбувається у браузері.</p>

@@ -38,7 +38,6 @@ const els = {
   downloadBtn: document.getElementById('downloadBtn'),
   changeBtn: document.getElementById('changeBtn'),
   thumb: document.getElementById('originalThumb'),
-  thumbEmpty: document.getElementById('thumbEmpty'),
 };
 
 const outCtx = els.output.getContext('2d');
@@ -59,6 +58,8 @@ const state = {
   ready: false,
   busy: false,
   hasResult: false,
+  /** true, поки солвер доуточнює результат — тоді кнопка завантаження заблокована. */
+  refining: false,
   /** Ідентифікатор поточного прогону: старий прогін бачить інший id і зупиняється. */
   runId: 0,
 };
@@ -82,7 +83,7 @@ function setBusy(isBusy, label) {
   els.busy.hidden = !isBusy;
   if (label) els.busyLabel.textContent = label;
   els.changeBtn.disabled = isBusy || !state.ready;
-  els.downloadBtn.disabled = isBusy || !state.ready || !state.hasResult;
+  els.downloadBtn.disabled = isBusy || state.refining || !state.ready || !state.hasResult;
 }
 
 /**
@@ -260,7 +261,6 @@ function paintThumbnail(source, crop) {
     els.thumb.height,
   );
   els.thumb.hidden = false;
-  els.thumbEmpty.hidden = true;
 }
 
 /* ------------------------------------------------------------------ */
@@ -365,14 +365,18 @@ async function handleFile(file) {
     if (runId !== state.runId) return;
 
     state.hasResult = true;
+    state.refining = true;
     els.result.hidden = false;
     els.dropzone.hidden = true;
-    els.downloadBtn.disabled = false;
-    setBusy(false);
+    document.body.classList.add('has-result');
+    paint(solver.assignment);
 
     const tiles = grid * grid;
     const cropped = wasCropped ? ' · обрізано до 1:1 по центру' : '';
     els.resultMeta.textContent = `${formatNumber(tiles)} пікселів (${grid}×${grid})${cropped}`;
+
+    setBusy(false);
+    els.result.focus({ preventScroll: true });
 
     // Прогресивне уточнення: кадр за кадром, як оновлення превʼю в Obamify.
     let slice = Math.max(5000, Math.round(tiles * 8));
@@ -395,11 +399,15 @@ async function handleFile(file) {
       }
     }
 
+    state.refining = false;
+    els.downloadBtn.disabled = false;
+
     const seconds = ((performance.now() - started) / 1000).toFixed(2);
     setStatus(`Готово за ${seconds} с · сітка ${grid}×${grid} · ${formatNumber(tiles)} пікселів.`);
   } catch (error) {
     if (runId !== state.runId) return;
     console.error(error);
+    state.refining = false;
     setBusy(false);
     setStatus(`Не вдалося обробити зображення: ${error.message}. Спробуй інший файл.`);
   }
@@ -417,12 +425,7 @@ els.fileInput.addEventListener('change', (event) => {
 
 els.changeBtn.addEventListener('click', () => els.fileInput.click());
 
-els.dropzone.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    els.fileInput.click();
-  }
-});
+els.dropzone.addEventListener('click', () => els.fileInput.click());
 
 els.downloadBtn.addEventListener('click', () => {
   if (!state.hasResult) return;
