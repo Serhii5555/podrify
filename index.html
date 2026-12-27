@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Podrify — перетворює будь-яке зображення на Подро</title>
+    <meta
+      name="description"
+      content="Podrify переставляє пікселі будь-якого зображення так, що виходить Подро. Усе рахується у браузері, без сервера."
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta property="og:title" content="Podrify" />
+    <meta
+      property="og:description"
+      content="Будь-яке зображення стає Подро. Ті самі пікселі — інший порядок."
+    />
+    <meta property="og:type" content="website" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffc82c'/%3E%3Ccircle cx='11.5' cy='13' r='2.4' fill='%23161209'/%3E%3Ccircle cx='20.5' cy='13' r='2.4' fill='%23161209'/%3E%3Cpath d='M10 20.5c1.6 2.2 3.6 3.3 6 3.3s4.4-1.1 6-3.3' stroke='%23161209' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="glow" aria-hidden="true"></div>
+
+    <header class="hero">
+      <p class="eyebrow">перестановка пікселів</p>
+      <h1>Podrify</h1>
+      <p class="tagline">
+        Будь-яке зображення стає <strong>Подро</strong>.<br />
+        Ті самі пікселі — інший порядок.
+      </p>
+      <p class="tagline tagline--small">
+        Той самий алгоритм, що в
+        <a href="https://github.com/Spu7Nix/obamify" rel="noreferrer">Obamify</a>, тільки на Подро.
+      </p>
+    </header>
+
+    <main class="layout">
+      <section class="stage" aria-label="Робоча область">
+        <label class="dropzone" id="dropzone" for="fileInput" tabindex="0">
+          <input id="fileInput" class="visually-hidden" type="file" accept="image/*" />
+          <span class="dropzone__icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="48" height="48" fill="none">
+              <rect x="4.5" y="4.5" width="39" height="39" rx="10" stroke="currentColor" stroke-width="2.2" stroke-dasharray="5 5" />
+              <path d="M24 33V16m0 0-6.5 6.5M24 16l6.5 6.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <span class="dropzone__title">Перетягни картинку сюди</span>
+          <span class="dropzone__sub">або натисни, щоб обрати файл</span>
+          <span class="dropzone__hint">
+            JPG · PNG · WebP · GIF · будь-який розмір<br />
+            нерівні краї обріжемо до 1:1 по центру
+          </span>
+        </label>
+
+        <figure class="result" id="result" hidden>
+          <canvas id="output" width="1024" height="1024" aria-label="Результат: Подро"></canvas>
+          <figcaption class="result__caption">
+            <span id="resultMeta">—</span>
+          </figcaption>
+        </figure>
+
+        <div class="busy" id="busy" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="busyLabel">Працюю…</span>
+        </div>
+      </section>
+
+      <aside class="panel" aria-label="Налаштування">
+        <div class="panel__block">
+          <div class="panel__row">
+            <h2 class="panel__title">Близькість до оригіналу</h2>
+            <output class="badge" id="proximityValue" for="proximityRange">13</output>
+          </div>
+          <input
+            class="slider"
+            id="proximityRange"
+            type="range"
+            min="0"
+            max="40"
+            step="1"
+            value="13"
+            aria-describedby="proximityHint"
+          />
+          <p class="panel__hint" id="proximityHint">
+            Пікселі зсуваються недалеко — фото лишається впізнаваним, але крізь нього
+            проступає Подро.
+          </p>
+        </div>
+
+        <div class="panel__block">
+          <h2 class="panel__title">Щільність сітки</h2>
+          <div class="segmented" id="gridPicker" role="group" aria-label="Щільність сітки">
+            <button type="button" class="seg" data-grid="32">32</button>
+            <button type="button" class="seg" data-grid="64">64</button>
+            <button type="button" class="seg" data-grid="128" aria-pressed="true">128</button>
+            <button type="button" class="seg" data-grid="256">256</button>
+          </div>
+          <p class="panel__hint" id="gridHint">
+            Груба мозаїка з великих блоків. Більше число — дрібніші блоки й точніше
+            повторення рис.
+          </p>
+        </div>
+
+        <div class="panel__block">
+          <h2 class="panel__title">Оригінал (кроп 1:1)</h2>
+          <div class="thumb">
+            <canvas id="originalThumb" width="264" height="264" aria-label="Оригінал після кропу"></canvas>
+            <span class="thumb__empty" id="thumbEmpty">тут зʼявиться твоя картинка</span>
+          </div>
+        </div>
+
+        <div class="panel__block panel__block--actions">
+          <p class="status" id="status" role="status">Обери картинку, щоб почати.</p>
+          <button type="button" class="btn btn--primary" id="downloadBtn" disabled>
+            Завантажити PNG
+          </button>
+          <button type="button" class="btn btn--ghost" id="changeBtn" disabled>
+            Інше фото
+          </button>
+        </div>
+
+        <p class="panel__note">
+          Усе рахується локально у твоєму браузері — файл нікуди не надсилається.
+          Ctrl+V теж працює.
+        </p>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <p>
+        Статичний сайт для GitHub Pages · алгоритм: бієктивне зіставлення тайлів за
+        кривою Гільберта в Oklab · 100% клієнт
+      </p>
+    </footer>
+
+    <noscript>
+      <p class="noscript">Podrify потребує JavaScript: уся обробка відбувається у браузері.</p>
+    </noscript>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

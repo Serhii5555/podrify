@@ -1,0 +1,19 @@
+{
+  "name": "podrify",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Podrify — перетворює будь-яке зображення на Подро перестановкою пікселів. Статичний сайт для GitHub Pages.",
+  "scripts": {
+    "test": "node --test tests/core.test.mjs",
+    "serve": "python -m http.server 5173"
+  },
+  "keywords": [
+    "podro",
+    "obamify",
+    "photo-mosaic",
+    "hilbert-curve",
+    "github-pages"
+  ],
+  "license": "MIT"
+}
